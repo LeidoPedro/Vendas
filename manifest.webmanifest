@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Registo de Vendas",
+  "short_name": "Vendas",
+  "description": "Registo e controlo de vendas de unidades por número (001 a 999), por data e sorteio.",
+  "lang": "pt-PT",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fbf4f1",
+  "theme_color": "#0d7680",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

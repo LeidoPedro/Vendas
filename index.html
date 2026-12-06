@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d7680">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Registo e controlo de vendas de unidades por número (001 a 999), por data e sorteio.">
+<title>Registo de Vendas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div class="boot" id="boot" role="status">A abrir…</div>
+<div id="app">
+<div class="upd" id="upd" hidden><span>Há uma versão nova da aplicação. Os seus dados mantêm-se.</span><button data-act="upd">Atualizar</button></div>
+<main>
+ <section class="view" id="v-registar">
+  <button class="ctx" id="ctx" data-act="ctx" aria-label="Alterar data, sorteio e edição"></button>
+  <div id="done"></div>
+  <div class="lines" id="lines" aria-live="polite"></div>
+  <div class="entry">
+   <button class="fld" id="f-num" data-act="fnum"><span>Número</span><b></b></button>
+   <span class="x">×</span>
+   <button class="fld" id="f-uni" data-act="funi"><span>Unidades</span><b></b></button>
+  </div>
+  <div class="msg" id="msg" aria-live="polite"></div>
+  <div class="pad" id="pad">
+   <button data-k="1" tabindex="-1">1</button><button data-k="2" tabindex="-1">2</button><button data-k="3" tabindex="-1">3</button>
+   <button data-k="4" tabindex="-1">4</button><button data-k="5" tabindex="-1">5</button><button data-k="6" tabindex="-1">6</button>
+   <button data-k="7" tabindex="-1">7</button><button data-k="8" tabindex="-1">8</button><button data-k="9" tabindex="-1">9</button>
+   <button data-k="del" class="bs" tabindex="-1" aria-label="Apagar"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h11v12H9l-5-6z"/><path d="M12 9.5l5 5M17 9.5l-5 5"/></svg></button>
+   <button data-k="0" tabindex="-1">0</button>
+   <button data-k="ok" class="ok" id="k-ok" tabindex="-1">Seguinte</button>
+  </div>
+  <button class="save" id="save" data-act="save">Guardar venda</button>
+ </section>
+ <section class="view" id="v-inicio"></section>
+ <section class="view" id="v-historico"></section>
+ <section class="view" id="v-numeros"></section>
+ <section class="view" id="v-mais"></section>
+ <section class="view" id="v-estatisticas"></section>
+ <section class="view" id="v-copias"></section>
+</main>
+<nav class="bar" aria-label="Navegação principal">
+ <button data-act="go" data-v="inicio"><svg class="i" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Início</button>
+ <button data-act="go" data-v="historico"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Histórico</button>
+ <button data-act="go" data-v="registar"><span class="pl"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>Registar</button>
+ <button data-act="go" data-v="numeros"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Números</button>
+ <button data-act="go" data-v="mais"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Mais</button>
+</nav>
+<div class="bk" data-act="close"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast" role="status"></div>
+</div>
+<div id="print" aria-hidden="true"></div>
+<input type="file" id="imp-file" accept=".json,application/json" hidden>
+<noscript><p style="padding:20px">Esta aplicação precisa de JavaScript ativo.</p></noscript>
+</body>
+</html>
