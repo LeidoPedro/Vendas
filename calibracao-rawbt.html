@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d7680">
+<meta name="robots" content="noindex">
+<title>Calibração RawBT · Registo de Vendas</title>
+<!--
+  PÁGINA TEMPORÁRIA DE TESTE. Não faz parte da aplicação Registo de Vendas:
+  não lê nem escreve dados, não usa o IndexedDB e não está no Service Worker.
+  Serve só para descobrir que tabela de caracteres da impressora (comando ESC t n)
+  imprime corretamente €, ª, º e os acentos portugueses. Apagar do repositório depois do teste.
+-->
+<style>
+:root{--pri:#0d7680;--bg:#fbf4f1;--card:#fff;--ink:#1a1817;--mute:#6b6460;--line:#e4dcd8;--ok:#1d7a3a}
+@media (prefers-color-scheme:dark){:root{--bg:#161413;--card:#221f1e;--ink:#f3eeeb;--mute:#a59d99;--line:#3a3533;--pri:#3fb3bd}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:0 auto}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.card h2{font-size:17px;margin:0 0 6px}
+.card p{margin:6px 0}
+ol{padding-left:20px;margin:6px 0}
+li{margin:4px 0}
+button{appearance:none;border:0;border-radius:14px;font:inherit;font-weight:700;cursor:pointer}
+.big{display:block;width:100%;min-height:60px;margin-top:10px;background:var(--pri);color:#fff;font-size:18px;padding:12px}
+.big:active{filter:brightness(.9)}
+.ref{font:700 16px/1.55 "Courier New",ui-monospace,monospace;background:#fff;color:#111;border-radius:10px;padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}
+.ref small{display:block;font:12px system-ui,sans-serif;color:#666;letter-spacing:0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:6px 4px;border-top:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;border-top:0}
+.n{font-weight:800;font-size:18px;white-space:nowrap}
+.warn{border-color:#c98a1b;background:color-mix(in srgb,#c98a1b 10%,var(--card))}
+.stat{font-size:14px;color:var(--mute);min-height:20px;margin-top:8px}
+details{margin-top:8px;font-size:13px}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:var(--bg);padding:8px;border-radius:8px;max-height:220px;overflow:auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>Teste de impressão RawBT</h1>
+  <p class="sub">Página temporária para calibrar a Go Infinity RPP02N (58 mm). Não usa nem altera os dados da aplicação.</p>
+
+  <div class="card warn" id="aviso" hidden>
+    <b>Abra esta página no telemóvel Android, no Chrome.</b> No computador, os botões não conseguem chamar o RawBT.
+  </div>
+
+  <div class="card">
+    <h2>Teste 1 · Ligação e largura</h2>
+    <p>Confirma que o RawBT recebe o pedido e que cabem 32 caracteres por linha no papel de 58 mm.</p>
+    <button class="big" data-teste="1">Imprimir teste 1</button>
+    <p class="stat" id="st1"></p>
+  </div>
+
+  <div class="card">
+    <h2>Teste 2 · Caracteres (€, ª, acentos)</h2>
+    <p>Imprime o mesmo texto com 6 tabelas de caracteres. Cada bloco começa por um número entre parênteses retos, por exemplo <b>[16]</b>.</p>
+    <p>Compare cada bloco com este texto de referência:</p>
+    <div class="ref">€ ª º á à â ã é ê í ó ô õ ú ç<br>Á À Â Ã É Ê Í Ó Ô Õ Ú Ç<br>LOTARIA CLÁSSICA 5ª 2,50 €<small>Texto de referência (como deve sair no papel)</small></div>
+    <button class="big" data-teste="2">Imprimir teste 2</button>
+    <p class="stat" id="st2"></p>
+  </div>
+
+  <div class="card">
+    <h2>O que me deve dizer depois</h2>
+    <ol>
+      <li>Se o teste 1 imprimiu e se a régua de 32 algarismos ficou <b>numa só linha</b>.</li>
+      <li>No teste 2, o <b>número do bloco</b> em que todos os caracteres saíram iguais à referência. Se nenhum ficou perfeito, diga qual ficou mais perto e quais caracteres falharam.</li>
+      <li>Se possível, uma fotografia do talão.</li>
+    </ol>
+    <table>
+      <tr><th>Bloco</th><th>Tabela</th><th>O que se espera</th></tr>
+      <tr><td class="n">[0]</td><td>PC437</td><td>Sem €, sem ã e õ, sem a maioria das maiúsculas acentuadas (saem «?»).</td></tr>
+      <tr><td class="n">[2]</td><td>PC850</td><td>Todos os acentos e ª º; o € sai «?».</td></tr>
+      <tr><td class="n">[3]</td><td>PC860 (português)</td><td>Todos os acentos e ª º; o € sai «?».</td></tr>
+      <tr><td class="n">[6]</td><td>WPC1252 (numeração alternativa)</td><td>Tudo, incluindo €, se a impressora usar esta numeração.</td></tr>
+      <tr><td class="n">[16]</td><td>WPC1252</td><td>Tudo, incluindo €.</td></tr>
+      <tr><td class="n">[19]</td><td>PC858</td><td>Tudo, incluindo €.</td></tr>
+    </table>
+    <p class="sub" style="margin-top:8px">Os números das tabelas variam entre marcas de impressoras: é por isso que se testam várias. Um «?» num bloco é normal quando essa tabela não tem o carácter.</p>
+  </div>
+
+  <details>
+    <summary>Detalhes técnicos</summary>
+    <pre id="dbg">Toque num dos botões para ver os bytes enviados.</pre>
+  </details>
+</main>
+
+<script>
+'use strict';
+// ---------- comandos ESC/POS ----------
+const ESC = 0x1b, FS = 0x1c;
+const INIT = [ESC, 0x40];            // ESC @   reinicia a impressora
+const SEM_CHINES = [FS, 0x2e];       // FS .    desliga o modo de caracteres chineses (GB18030)
+const ESQ = [ESC, 0x61, 0], CENTRO = [ESC, 0x61, 1];
+const NEG = [ESC, 0x45, 1], NORMAL = [ESC, 0x45, 0];
+const AVANCO = n => [ESC, 0x64, n];  // ESC d n avança n linhas
+const TABELA = n => [ESC, 0x74, n];  // ESC t n escolhe a tabela de caracteres
+
+// ---------- tabelas de caracteres (só os caracteres do teste) ----------
+const PT = '€ªºáàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ';
+const mapa = (bytes) => { const m = {}; [...PT].forEach((c, i) => { if (bytes[i] != null) m[c] = bytes[i]; }); return m; };
+const _ = null;
+const CP = {
+  //          €     ª     º     á     à     â     ã     é     ê     í     ó     ô     õ     ú     ç     Á     À     Â     Ã     É     Ê     Í     Ó     Ô     Õ     Ú     Ç
+  PC437:  mapa([_,    0xA6, 0xA7, 0xA0, 0x85, 0x83, _,    0x82, 0x88, 0xA1, 0xA2, 0x93, _,    0xA3, 0x87, _,    _,    _,    _,    0x90, _,    _,    _,    _,    _,    _,    0x80]),
+  PC850:  mapa([_,    0xA6, 0xA7, 0xA0, 0x85, 0x83, 0xC6, 0x82, 0x88, 0xA1, 0xA2, 0x93, 0xE4, 0xA3, 0x87, 0xB5, 0xB7, 0xB6, 0xC7, 0x90, 0xD2, 0xD6, 0xE0, 0xE2, 0xE5, 0xE9, 0x80]),
+  PC858:  mapa([0xD5, 0xA6, 0xA7, 0xA0, 0x85, 0x83, 0xC6, 0x82, 0x88, 0xA1, 0xA2, 0x93, 0xE4, 0xA3, 0x87, 0xB5, 0xB7, 0xB6, 0xC7, 0x90, 0xD2, 0xD6, 0xE0, 0xE2, 0xE5, 0xE9, 0x80]),
+  PC860:  mapa([_,    0xA6, 0xA7, 0xA0, 0x85, 0x83, 0x84, 0x82, 0x88, 0xA1, 0xA2, 0x93, 0x94, 0xA3, 0x87, 0x86, 0x91, 0x8F, 0x8E, 0x90, 0x89, 0x8B, 0x9F, 0x8C, 0x99, 0x96, 0x80]),
+  WPC1252:mapa([0x80, 0xAA, 0xBA, 0xE1, 0xE0, 0xE2, 0xE3, 0xE9, 0xEA, 0xED, 0xF3, 0xF4, 0xF5, 0xFA, 0xE7, 0xC1, 0xC0, 0xC2, 0xC3, 0xC9, 0xCA, 0xCD, 0xD3, 0xD4, 0xD5, 0xDA, 0xC7])
+};
+// Codifica texto numa tabela: ASCII passa direto; o que a tabela não tem sai como «?».
+function codificar(texto, tabela) {
+  const out = [];
+  for (const c of texto) {
+    const u = c.codePointAt(0);
+    if (u >= 0x20 && u < 0x7f) out.push(u);
+    else if (c === '\n') out.push(0x0a);
+    else out.push(tabela[c] != null ? tabela[c] : 0x3f);
+  }
+  return out;
+}
+const asc = t => codificar(t, {});
+
+// ---------- teste 1: ligação e largura de 32 colunas ----------
+function teste1() {
+  return [
+    ...INIT, ...SEM_CHINES, ...TABELA(0),
+    ...CENTRO, ...NEG, ...asc('TESTE 1 - LIGACAO RAWBT\n'), ...NORMAL,
+    ...asc('Registo de Vendas\n'), ...ESQ,
+    ...asc('--------------------------------\n'),
+    ...asc('Regua de 32 colunas:\n'),
+    ...asc('12345678901234567890123456789012\n'),
+    ...asc('--------------------------------\n'),
+    ...asc('N.o      UNIDADE           VALOR\n'),
+    ...asc('007            3          1,50 E\n'),
+    ...asc('999            2          1,00 E\n'),
+    ...asc('--------------------------------\n'),
+    ...CENTRO, ...asc('Se a regua ficou numa so linha,\na largura esta correta.\n'),
+    ...AVANCO(4)
+  ];
+}
+
+// ---------- teste 2: tabelas de caracteres ----------
+const CANDIDATAS = [
+  [0, 'PC437', CP.PC437], [2, 'PC850', CP.PC850], [3, 'PC860', CP.PC860],
+  [6, 'WPC1252 (alt.)', CP.WPC1252], [16, 'WPC1252', CP.WPC1252], [19, 'PC858', CP.PC858]
+];
+const LINHAS_TESTE = ['€ ª º á à â ã é ê í ó ô õ ú ç', 'Á À Â Ã É Ê Í Ó Ô Õ Ú Ç', 'LOTARIA CLÁSSICA 5ª 2,50 €'];
+function teste2() {
+  const b = [...INIT, ...SEM_CHINES, ...TABELA(0), ...CENTRO, ...NEG, ...asc('TESTE 2 - CARACTERES\n'), ...NORMAL, ...ESQ,
+    ...asc('Compare com o texto do ecra.\n'), ...asc('--------------------------------\n')];
+  for (const [n, nome, tab] of CANDIDATAS) {
+    b.push(...TABELA(0), ...NEG, ...asc(`[${n}] ${nome}\n`), ...NORMAL, ...TABELA(n));
+    for (const l of LINHAS_TESTE) b.push(...codificar(l + '\n', tab));
+    b.push(...TABELA(0), ...asc('--------------------------------\n'));
+  }
+  b.push(...CENTRO, ...asc('Fim do teste 2\n'), ...AVANCO(4));
+  return b;
+}
+
+// ---------- envio para o RawBT ----------
+function base64(bytes) { let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s); }
+function urlRawBT(bytes) { return 'intent:base64,' + base64(bytes) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;'; }
+const hex = bytes => bytes.map(x => x.toString(16).padStart(2, '0')).join(' ');
+
+const android = /Android/i.test(navigator.userAgent);
+if (!android) document.getElementById('aviso').hidden = false;
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-teste]');
+  if (!t) return;
+  const n = t.dataset.teste;
+  const bytes = n === '1' ? teste1() : teste2();
+  const url = urlRawBT(bytes);
+  document.getElementById('dbg').textContent = `Teste ${n}: ${bytes.length} bytes\n\n${hex(bytes)}\n\nURL (${url.length} caracteres):\n${url}`;
+  document.getElementById('st' + n).textContent = android ? 'Pedido enviado ao RawBT. Se nada acontecer, veja o passo «Se não imprimir» nas instruções.' : 'Só funciona no Android: os bytes estão em «Detalhes técnicos».';
+  if (android) location.href = url;
+});
+
+// Exposto só para verificação automática no computador.
+window.__calibracao = { teste1, teste2, urlRawBT, codificar, CP, CANDIDATAS };
+</script>
+</body>
+</html>
