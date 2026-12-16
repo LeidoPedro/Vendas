@@ -163,12 +163,12 @@ export async function lerFicheiro(file) {
 /* ---------- CSV ---------- */
 const q = v => { const s = String(v ?? ''); return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export function csv() {
-  const head = ['Venda', 'Data da venda', 'Registada em', 'Sorteio', 'Edição', 'Data do sorteio', 'Número', 'Unidades', 'Total da venda', 'Estado', 'Versão'];
+  const head = ['Venda', 'Data da venda', 'Registada em', 'Sorteio', 'Data do sorteio', 'Número', 'Unidades', 'Total da venda', 'Estado', 'Versão'];
   const rows = [head];
   const vs = st.V.slice().sort((a, b) => a.dataVenda.localeCompare(b.dataVenda) || a.registadoEm - b.registadoEm);
   for (const v of vs) {
     const e = ed(v.edicaoId), s = e && so(e.sorteioId);
-    for (const l of v.linhas) rows.push([v.codigo, dmy(v.dataVenda), dt(v.registadoEm), s ? s.nome : '', e ? e.designacao : '', e ? dmy(e.dataSorteio) : '', l.numero, l.unidades, tot(v), v.estado === 'ativa' ? 'Ativa' : 'Anulada', v.versao || 1]);
+    for (const l of v.linhas) rows.push([v.codigo, dmy(v.dataVenda), dt(v.registadoEm), s ? s.nome : '', e ? dmy(e.dataSorteio) : '', l.numero, l.unidades, tot(v), v.estado === 'ativa' ? 'Ativa' : 'Anulada', v.versao || 1]);
   }
   const body = rows.map(r => r.map(q).join(';')).join('\r\n') + '\r\n';
   return { nome: `registo-vendas-${stamp()}.csv`, blob: new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }) };

@@ -1,10 +1,10 @@
 // Interface: ecrãs, folhas (sheets) e eventos. Mantém os fluxos aprovados no protótipo.
-import { $, esc, pad, iso, pd, add, today as T, daysBetween, MO, dm, dmy, wdS, longD, dt, tm, nf, pl, uid, validNum } from './util.js';
+import { $, esc, pad, iso, pd, add, today as T, daysBetween, MO, dm, dmy, wdS, longD, dt, tm, nf, pl, uid, validNum, validDate } from './util.js';
 import * as S from './store.js';
 import * as B from './backup.js';
 import * as TL from './talao.js';
 const st = S.st, ed = S.ed, so = S.so, tot = S.tot, lab = S.lab;
-export const APP = { versao: '1.1.0', installPrompt: null };
+export const APP = { versao: '1.2.0', installPrompt: null };
 
 const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } },
@@ -37,20 +37,23 @@ let rawbtLock = false;
 const HINT = 'Escreva o número (001 a 999)';
 const setMsg = (t, c = '') => { msg = { t, c }; };
 const newCur = () => { cur = { num: '', uni: '', f: 'num', edit: -1 }; };
+// Contexto do registo: data da venda, tipo de sorteio (sid) e data do sorteio (ds).
+// A data do sorteio é sempre escolhida pelo utilizador: nunca é preenchida automaticamente.
 function validCtx(c) {
   const t = T(), s = c && so(c.sid);
   const sid = s && s.ativo ? s.id : S.actS()[0].id;
-  let e = c && ed(c.eid);
-  if (!e || e.sorteioId !== sid || e.fechada) e = S.defEd(sid, t);
-  return { data: c && c.data ? c.data : t, sid, eid: e ? e.id : null };
+  const ds = c && sid === c.sid && validDate(c.ds) ? c.ds : '';
+  return { data: c && c.data ? c.data : t, sid, ds };
 }
 function saveDraft() {
   if (corr) return;
-  LS.set('rv-ctx', { sid: ctx.sid, eid: ctx.eid });
+  LS.set('rv-ctx', { sid: ctx.sid, ds: ctx.ds, dia: T() });
   if (lines.length) LS.set('rv-rascunho', { linhas: lines, chave: draftKey }); else LS.del('rv-rascunho');
 }
 function loadDraft() {
-  ctx = validCtx(LS.get('rv-ctx'));
+  // A data do sorteio escolhida só se mantém no próprio dia; num dia novo tem de ser escolhida outra vez.
+  const c = LS.get('rv-ctx'); if (c && c.dia !== T()) c.ds = '';
+  ctx = validCtx(c);
   newCur(); setMsg(HINT);
   const d = LS.get('rv-rascunho');
   if (d && Array.isArray(d.linhas)) {
@@ -110,14 +113,14 @@ function preview() {
 }
 async function save() {
   if (saving) return;
-  if (!ctx.eid) { setMsg('Escolha ou crie uma edição antes de guardar (toque no cabeçalho).', 'e'); drawReg(); return; }
+  if (!ctx.ds) { setMsg('Escolha a data do sorteio antes de guardar (toque no cabeçalho).', 'e'); drawReg(); return; }
   if (cur.edit < 0 && cur.num && !cur.uni) { setMsg('Complete as unidades ou apague o número em curso.', 'e'); errF = cur.f === 'num' ? 'num' : 'uni'; drawReg(); return; }
   const L = preview();
   if (!L.length) { setMsg('Adicione pelo menos um número.', 'e'); errF = 'num'; drawReg(); return; }
   if (corr) { openSheet(corrSheet); return; }
   saving = true; drawReg();
   try {
-    const v = await S.criarVenda({ dataVenda: ctx.data, edicaoId: ctx.eid, linhas: L, chave: draftKey });
+    const v = await S.criarVenda({ dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: L, chave: draftKey });
     last = v.id; lines = []; newCur(); draftKey = uid(); flash = -1;
     setMsg('Pronto para a próxima venda. A data e o sorteio mantêm-se.', 'k');
     pedirPersistencia();
@@ -131,20 +134,19 @@ function startCorr(id) {
   if (lines.length || cur.num) { toast('Há uma venda em curso no Registar. Guarde-a ou apague-a antes de corrigir.'); return; }
   const e = ed(v.edicaoId);
   corr = { id, prev: { ...ctx } };
-  ctx = { data: v.dataVenda, sid: e.sorteioId, eid: e.id };
+  ctx = { data: v.dataVenda, sid: e.sorteioId, ds: e.dataSorteio };
   lines = v.linhas.map(l => ({ ...l })); newCur(); last = null;
   setMsg(`A corrigir a venda ${v.codigo}. Altere o que for preciso e toque em Guardar correção.`, 'k');
   closeAll(); go('registar');
 }
 function endCorr() { ctx = validCtx(corr.prev); corr = null; lines = []; newCur(); }
 function drawReg() {
-  const e = ctx.eid ? ed(ctx.eid) : null, w = [], t = T();
+  const w = [], t = T();
   if (ctx.data !== t) w.push('A data da venda não é hoje.');
-  if (!e) w.push(S.st.E.length ? 'Não há edição escolhida: toque para escolher ou criar.' : 'Comece por criar a primeira edição: toque aqui.');
-  else if (e.fechada) w.push('Esta edição está fechada.');
-  else if (e.dataSorteio < ctx.data) w.push(`Esta edição já foi sorteada (${dm(e.dataSorteio)}).`);
+  if (!ctx.ds) w.push('Escolha a data do sorteio: toque aqui.');
+  else if (ctx.ds < ctx.data) w.push(`A data do sorteio (${dm(ctx.ds)}) é anterior à data da venda.`);
   const c = $('#ctx'); c.className = 'ctx' + (w.length ? ' w' : '');
-  c.innerHTML = `<span><small>Data da venda</small><b>${ctx.data === t ? 'Hoje' : wdS(ctx.data)} ${dm(ctx.data)}</b></span><i class="sep"></i><span><small>${esc(so(ctx.sid)?.nome ?? '')}${e ? ' · sorteio ' + wdS(e.dataSorteio) + ' ' + dm(e.dataSorteio) : ''}</small><b>${e ? 'Edição ' + esc(e.designacao) : 'Sem edição'}</b></span><span class="chg">Alterar</span>${w.length ? `<span class="warn">${w.join(' ')}</span>` : ''}`;
+  c.innerHTML = `<span><small>Data da venda</small><b>${ctx.data === t ? 'Hoje' : wdS(ctx.data)} ${dm(ctx.data)}</b></span><i class="sep"></i><span><small>${esc(so(ctx.sid)?.nome ?? '')}</small><b>${ctx.ds ? 'Sorteio ' + wdS(ctx.ds) + ' ' + dm(ctx.ds) : 'Sem data do sorteio'}</b></span><span class="chg">Alterar</span>${w.length ? `<span class="warn">${w.join(' ')}</span>` : ''}`;
   const lv = last && st.V.find(x => x.id === last);
   if (corr) {
     const v = st.V.find(x => x.id === corr.id);
@@ -183,28 +185,25 @@ function drawSheet() {
   app.classList.add('so'); sh.scrollTop = 0;
 }
 function ctxSheet() {
-  const all = st.E.filter(e => e.sorteioId === tmp.sid);
-  const eds = all.filter(e => tmp.cl || !e.fechada || e.id === tmp.eid).sort((a, b) => a.dataSorteio.localeCompare(b.dataSorteio));
-  const nCl = all.filter(e => e.fechada).length, de = S.defEd(tmp.sid, tmp.data), s0 = so(tmp.sid);
-  const chips = S.actS(); if (s0 && !s0.ativo) chips.push(s0);
+  const s0 = so(tmp.sid), chips = S.actS(); if (s0 && !s0.ativo) chips.push(s0);
+  const sug = S.sugestoesData(tmp.sid, tmp.data).filter(d => d !== tmp.ds);
   return `<h2>Data e sorteio da venda</h2>
   <label class="lbl" for="c-date">Data da venda</label>
   <div class="row"><input class="in" type="date" id="c-date" value="${tmp.data}"><button class="chip${tmp.data === T() ? ' on' : ''}" data-act="c-today">Hoje</button></div>
   <div class="lbl">Sorteio</div>
   <div class="chips wr">${chips.map(s => `<button class="chip${s.id === tmp.sid ? ' on' : ''}" data-act="c-sid" data-v="${s.id}">${esc(s.nome)}</button>`).join('')}<button class="chip add" data-act="s-new" data-v="ctx">+ Criar novo tipo de sorteio</button></div>
-  <div class="lbl">Edição</div>
-  <div class="opts">${eds.length ? eds.map(e => `<button class="opt${e.id === tmp.eid ? ' on' : ''}" data-act="c-eid" data-v="${e.id}"><span><b>${esc(e.designacao)}</b><small>Sorteio ${wdS(e.dataSorteio)} ${dmy(e.dataSorteio)}</small></span>${e.fechada ? '<em class="pill g">Fechada</em>' : e.dataSorteio < tmp.data ? '<em class="pill w">Já sorteada</em>' : de && e.id === de.id ? '<em class="pill">Próxima</em>' : ''}</button>`).join('') : '<p class="sub">Não há edições abertas deste sorteio. Crie uma abaixo.</p>'}</div>
-  ${nCl ? `<button class="lnk" data-act="c-closed">${tmp.cl ? 'Esconder' : 'Mostrar'} edições fechadas (${nCl})</button>` : ''}
-  <details class="new"${eds.length ? '' : ' open'}><summary>Nova edição de ${esc(s0?.nome ?? '')}</summary>
-   <div class="flt"><div><label class="lbl" for="c-des">Edição</label><input class="in" id="c-des" placeholder="Ex.: 51/2026" maxlength="30" autocomplete="off"></div><div><label class="lbl" for="c-dt">Data do sorteio</label><input class="in" type="date" id="c-dt" value="${add(tmp.data, 1)}"></div></div>
-   <button class="btn w" data-act="c-new">Criar e escolher</button></details>
-  <button class="btn p w big" data-act="c-ok"${tmp.eid ? '' : ' disabled'}>Usar nesta venda</button>`;
+  <label class="lbl" for="c-ds">Data do sorteio</label>
+  <input class="in" type="date" id="c-ds" value="${tmp.ds}">
+  ${sug.length ? `<p class="sub" style="margin:8px 0 4px">Datas já usadas com ${esc(s0?.nome ?? '')} (toque para escolher):</p><div class="chips wr">${sug.map(d => `<button class="chip" data-act="c-dsug" data-v="${d}">${wdS(d)} ${dmy(d)}</button>`).join('')}</div>` : ''}
+  ${tmp.ds && tmp.ds < tmp.data ? '<p class="msg e">A data do sorteio é anterior à data da venda.</p>' : ''}
+  <button class="btn p w big" data-act="c-ok"${tmp.ds ? '' : ' disabled'}>Usar nesta venda</button>
+  ${tmp.ds ? '' : '<p class="sub">Escolha a data do sorteio para continuar.</p>'}`;
 }
 let sf = { id: null, from: 'mais' };
 function sorteioSheet() {
   const s = sf.id ? so(sf.id) : null;
   return `<h2>${s ? 'Alterar tipo de sorteio' : 'Novo tipo de sorteio'}</h2>
-  <p class="sub">${s ? 'O novo nome passa a aparecer em todo o histórico. As edições e vendas continuam associadas a este sorteio.' : 'Um tipo de sorteio (como o Totobola) agrupa várias edições. Depois de o criar, crie as respetivas edições, cada uma com a sua designação e data de sorteio.'}</p>
+  <p class="sub">${s ? 'O novo nome passa a aparecer em todo o histórico. As vendas continuam associadas a este sorteio.' : 'Um tipo de sorteio (como o Totobola) identifica as vendas, juntamente com a data do sorteio escolhida em cada venda.'}</p>
   <label class="lbl" for="s-nome">Nome do sorteio *</label><input class="in" id="s-nome" maxlength="40" autocomplete="off" placeholder="Ex.: Outro Sorteio" value="${s ? esc(s.nome) : ''}">
   <label class="lbl" for="s-obs">Descrição ou observações (opcional)</label><textarea class="in ta" id="s-obs" rows="3" maxlength="200" placeholder="Ex.: sorteio semanal, à quinta-feira">${s ? esc(s.observacoes) : ''}</textarea>
   <p class="msg e" id="s-err" aria-live="polite"></p>
@@ -212,13 +211,13 @@ function sorteioSheet() {
 }
 function sDelSheet(id) {
   const s = so(id);
-  return `<h2>Eliminar o sorteio ${esc(s.nome)}?</h2><p>Este sorteio ainda não tem edições nem vendas, por isso pode ser eliminado sem afetar o histórico.</p>
+  return `<h2>Eliminar o sorteio ${esc(s.nome)}?</h2><p>Este sorteio ainda não tem vendas, por isso pode ser eliminado sem afetar o histórico.</p>
   <div class="row2"><button class="btn" data-act="back">Cancelar</button><button class="btn a" data-act="s-del" data-v="${id}">Eliminar</button></div>`;
 }
 function diffHtml(a, b) {
-  const o = [];
+  const o = [], kOf = x => x.k ?? S.kE(ed(x.edicaoId));
   if (a.dataVenda !== b.dataVenda) o.push(`<li>Data da venda: ${dmy(a.dataVenda)} → <b>${dmy(b.dataVenda)}</b></li>`);
-  if (a.edicaoId !== b.edicaoId) o.push(`<li>Sorteio: ${esc(lab(ed(a.edicaoId)))} → <b>${esc(lab(ed(b.edicaoId)))}</b></li>`);
+  if (kOf(a) !== kOf(b)) o.push(`<li>Sorteio: ${esc(S.labK(kOf(a)))} → <b>${esc(S.labK(kOf(b)))}</b></li>`);
   const ma = new Map(a.linhas.map(l => [l.numero, l.unidades])), mb = new Map(b.linhas.map(l => [l.numero, l.unidades]));
   for (const [n, u] of mb) { if (!ma.has(n)) o.push(`<li class="p">+ ${n} × ${u}</li>`); else if (ma.get(n) !== u) o.push(`<li>${n}: ${ma.get(n)} → <b>${u}</b> unid.</li>`); }
   for (const [n, u] of ma) if (!mb.has(n)) o.push(`<li class="m">− ${n} × ${u}</li>`);
@@ -226,7 +225,7 @@ function diffHtml(a, b) {
 }
 function corrSheet() {
   const v = st.V.find(x => x.id === corr.id), L = preview();
-  const d = diffHtml(v, { dataVenda: ctx.data, edicaoId: ctx.eid, linhas: L });
+  const d = diffHtml(v, { dataVenda: ctx.data, k: ctx.sid + '|' + ctx.ds, linhas: L });
   return `<h2>Guardar a correção da venda ${v.codigo}?</h2>
   ${d.length ? `<ul class="diff">${d.join('')}</ul><p class="sub">Os valores anteriores ficam guardados no registo de alterações da venda.</p>` : '<p class="sub">Não há alterações em relação à venda original.</p>'}
   <label class="lbl" for="c-mot">Motivo (opcional)</label><input class="in" id="c-mot" placeholder="Ex.: número trocado" autocomplete="off">
@@ -237,7 +236,7 @@ function vendaSheet(id) {
   const e = ed(v.edicaoId), an = v.estado === 'anulada';
   const h = st.A.filter(x => x.vendaId === id).sort((a, b) => a.em - b.em);
   return `<div class="vh"><h2>Venda ${v.codigo}</h2>${an ? '<em class="pill a">Anulada</em>' : '<em class="pill">Ativa</em>'}${v.versao > 1 ? `<em class="pill g">Versão ${v.versao}</em>` : ''}</div>
-  <dl class="dl"><dt>Data da venda</dt><dd>${dmy(v.dataVenda)}</dd><dt>Sorteio</dt><dd>${esc(lab(e))}</dd><dt>Data do sorteio</dt><dd>${e ? dmy(e.dataSorteio) : '—'}${e && e.fechada ? ' · edição fechada' : ''}</dd><dt>Registada em</dt><dd>${dt(v.registadoEm)}</dd>${v.versao > 1 ? `<dt>Alterada em</dt><dd>${dt(v.alteradoEm)}</dd>` : ''}</dl>
+  <dl class="dl"><dt>Data da venda</dt><dd>${dmy(v.dataVenda)}</dd><dt>Sorteio</dt><dd>${esc(so(e?.sorteioId)?.nome ?? '—')}</dd><dt>Data do sorteio</dt><dd>${e ? dmy(e.dataSorteio) : '—'}</dd><dt>Registada em</dt><dd>${dt(v.registadoEm)}</dd>${v.versao > 1 ? `<dt>Alterada em</dt><dd>${dt(v.alteradoEm)}</dd>` : ''}</dl>
   <table class="t"><thead><tr><th>Número</th><th class="r">Unidades</th></tr></thead><tbody>${v.linhas.map(l => `<tr><td class="nb">${l.numero}</td><td class="r">${l.unidades}</td></tr>`).join('')}<tr class="tt"><td>Total</td><td class="r">${tot(v)}</td></tr></tbody></table>
   ${an ? '<p class="sub">Venda anulada: continua consultável, mas não conta nos totais e não imprime talão.</p>' : ''}
   ${an ? `<button class="btn p w" style="margin-bottom:14px" data-act="reativar" data-v="${id}">Reativar</button>` : `<div class="row2"><button class="btn" data-act="talao" data-v="${id}">Ver talão</button><button class="btn" data-act="corrigir" data-v="${id}">Corrigir</button></div>`}
@@ -263,10 +262,10 @@ function talaoSheet(id) {
   <button class="btn w" data-act="print" data-v="${id}">Imprimir ou guardar PDF</button>
   <p class="sub">«Imprimir (RawBT)» envia o talão diretamente para a impressora térmica de 58 mm através da app RawBT. «Imprimir ou guardar PDF» abre o menu de impressão do Android.</p>`;
 }
-function numStats(eid) {
+function numStats(k) {
   const m = new Map();
   for (const v of S.act()) {
-    if (eid && v.edicaoId !== eid) continue;
+    if (k && S.kV(v) !== k) continue;
     for (const l of v.linhas) { let o = m.get(l.numero); if (!o) { o = { u: 0, c: 0, last: 0 }; m.set(l.numero, o); } o.u += l.unidades; o.c++; o.last = Math.max(o.last, v.registadoEm); }
   }
   return m;
@@ -274,15 +273,15 @@ function numStats(eid) {
 function numSheet(n) {
   const o = numStats('').get(n) || { u: 0, c: 0, last: 0 };
   const per = new Map();
-  for (const v of S.act()) for (const l of v.linhas) if (l.numero === n) { let p = per.get(v.edicaoId); if (!p) { p = { u: 0, c: 0 }; per.set(v.edicaoId, p); } p.u += l.unidades; p.c++; }
-  const rows = [...per].map(([eid, p]) => ({ e: ed(eid), ...p })).filter(r => r.e).sort((a, b) => b.e.dataSorteio.localeCompare(a.e.dataSorteio));
+  for (const v of S.act()) for (const l of v.linhas) if (l.numero === n) { const k = S.kV(v); let p = per.get(k); if (!p) { p = { u: 0, c: 0 }; per.set(k, p); } p.u += l.unidades; p.c++; }
+  const rows = [...per].map(([k, p]) => ({ k, sid: k.split('|')[0], d: k.split('|')[1], ...p })).filter(r => r.k).sort((a, b) => b.d.localeCompare(a.d));
   const vs = st.V.filter(v => v.linhas.some(l => l.numero === n)).sort((a, b) => b.registadoEm - a.registadoEm);
-  const se = nu.sc === 'ed' && nu.eid ? ed(nu.eid) : null, sp = se && per.get(se.id);
+  const se = nu.sc === 'ed' && nu.k ? nu.k : null, sp = se && per.get(se);
   return `<div class="nbig tn">${n}</div>
   <div class="nst"><div class="st"><b class="tn">${nf(o.u)}</b><span>unid. no total histórico</span></div><div class="st"><b class="tn">${o.c}</b><span>vendas</span></div><div class="st"><b class="tn">${o.last ? dm(iso(new Date(o.last))) : '—'}</b><span>último registo</span></div></div>
-  ${se ? `<div class="edbox">Só na edição <strong>${esc(lab(se))}</strong>: <b class="tn">${sp ? sp.u : 0}</b> unid. em ${pl(sp ? sp.c : 0, 'venda', 'vendas')}</div>` : ''}
-  <h3>Por sorteio e edição</h3>
-  ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>Sorteio</th><th>Edição</th><th class="r">Sorteio em</th><th class="r">Unid.</th><th class="r">Vendas</th></tr></thead><tbody>${rows.map(r => `<tr class="${se && r.e.id === se.id ? 'cur' : ''}"><td>${esc(so(r.e.sorteioId)?.nome ?? '')}</td><td>${esc(r.e.designacao)}${r.e.fechada ? ' <em class="pill g">fechada</em>' : ''}</td><td class="r">${dm(r.e.dataSorteio)}</td><td class="r"><b>${r.u}</b></td><td class="r">${r.c}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Este número ainda não tem vendas.</p>'}
+  ${se ? `<div class="edbox">Só no sorteio <strong>${esc(S.labK(se))}</strong>: <b class="tn">${sp ? sp.u : 0}</b> unid. em ${pl(sp ? sp.c : 0, 'venda', 'vendas')}</div>` : ''}
+  <h3>Por sorteio</h3>
+  ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>Sorteio</th><th class="r">Data do sorteio</th><th class="r">Unid.</th><th class="r">Vendas</th></tr></thead><tbody>${rows.map(r => `<tr class="${se && r.k === se ? 'cur' : ''}"><td>${esc(so(r.sid)?.nome ?? '')}</td><td class="r">${dmy(r.d)}</td><td class="r"><b>${r.u}</b></td><td class="r">${r.c}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Este número ainda não tem vendas.</p>'}
   ${vs.length ? `<h3>Vendas com o ${n}</h3>${vs.slice(0, 20).map(v => vcard(v, n)).join('')}${vs.length > 20 ? `<p class="sub">E mais ${vs.length - 20} no Histórico (pesquise ${n}).</p>` : ''}` : ''}`;
 }
 function vcard(v, hit) {
@@ -337,15 +336,15 @@ function drawIni() {
 }
 
 /* ======================= HISTÓRICO ======================= */
-let hi = { p: '7d', sid: '', eid: '', q: '', mu: 0, more: false, a: '', b: '' };
+let hi = { p: '7d', sid: '', k: '', q: '', mu: 0, more: false, a: '', b: '' };
 function drawHist() {
-  const [a, b] = range(hi.p, hi.a, hi.b), n2 = (hi.sid ? 1 : 0) + (hi.eid ? 1 : 0) + (hi.mu ? 1 : 0);
+  const [a, b] = range(hi.p, hi.a, hi.b), n2 = (hi.sid ? 1 : 0) + (hi.k ? 1 : 0) + (hi.mu ? 1 : 0);
   $('#v-historico').innerHTML = `<h1>Histórico</h1>
   <div class="chips">${['hoje', 'ontem', '7d', 'mes', 'tudo', 'pers'].map(p => `<button class="chip${hi.p === p ? ' on' : ''}" data-act="hp" data-v="${p}">${p === '7d' ? '7 dias' : PL[p]}</button>`).join('')}</div>
   ${hi.p === 'pers' ? `<div class="flt"><div><label class="lbl" for="h-a">De</label><input class="in" type="date" id="h-a" value="${a}"></div><div><label class="lbl" for="h-b">Até</label><input class="in" type="date" id="h-b" value="${b}"></div></div>` : ''}
   <div class="row" style="margin-top:6px"><input class="in" id="h-q" inputmode="numeric" autocomplete="off" placeholder="Número ou nº da venda" value="${esc(hi.q)}"><button class="chip${n2 || hi.more ? ' on' : ''}" data-act="hmore">Filtros${n2 ? ' (' + n2 + ')' : ''}</button></div>
   ${hi.more ? `<div class="flt"><select class="in" id="h-sid" aria-label="Sorteio"><option value="">Todos os sorteios</option>${sOpt(hi.sid)}</select>
-  <select class="in" id="h-eid" aria-label="Edição"><option value="">Todas as edições</option>${st.E.filter(e => !hi.sid || e.sorteioId === hi.sid).sort((x, y) => y.dataSorteio.localeCompare(x.dataSorteio)).map(e => `<option value="${e.id}"${hi.eid === e.id ? ' selected' : ''}>${hi.sid ? '' : esc(so(e.sorteioId)?.nome ?? '') + ' '}${esc(e.designacao)}${e.fechada ? ' (fechada)' : ''}</option>`).join('')}</select></div>
+  <select class="in" id="h-k" aria-label="Data do sorteio"><option value="">Todas as datas do sorteio</option>${S.chavesSorteio(hi.sid).map(k => `<option value="${k}"${hi.k === k ? ' selected' : ''}>${esc(hi.sid ? 'Sorteio ' + dmy(k.split('|')[1]) : S.labK(k))}</option>`).join('')}</select></div>
   <select class="in" id="h-mu" aria-label="Unidades por venda" style="margin-top:8px">${[[0, 'Qualquer quantidade'], [5, 'Vendas com 5 ou mais unidades'], [10, 'Vendas com 10 ou mais unidades'], [20, 'Vendas com 20 ou mais unidades'], [50, 'Vendas com 50 ou mais unidades']].map(([x, t]) => `<option value="${x}"${hi.mu === x ? ' selected' : ''}>${t}</option>`).join('')}</select>` : ''}
   <div id="h-list"></div>`;
   drawHistList();
@@ -353,7 +352,7 @@ function drawHist() {
 let histMax = 150;
 function drawHistList() {
   const [a, b] = range(hi.p, hi.a, hi.b), q = hi.q.replace(/\D/g, '');
-  const rows = st.V.filter(v => v.dataVenda >= a && v.dataVenda <= b && inS(v, hi.sid) && (!hi.eid || v.edicaoId === hi.eid) && tot(v) >= hi.mu && (!q || (q.length <= 3 ? v.linhas.some(l => q.length === 3 ? l.numero === q : l.numero.includes(q)) : v.codigo.includes(q)))).sort((x, y) => y.dataVenda.localeCompare(x.dataVenda) || y.registadoEm - x.registadoEm);
+  const rows = st.V.filter(v => v.dataVenda >= a && v.dataVenda <= b && inS(v, hi.sid) && (!hi.k || S.kV(v) === hi.k) && tot(v) >= hi.mu && (!q || (q.length <= 3 ? v.linhas.some(l => q.length === 3 ? l.numero === q : l.numero.includes(q)) : v.codigo.includes(q)))).sort((x, y) => y.dataVenda.localeCompare(x.dataVenda) || y.registadoEm - x.registadoEm);
   const ac = rows.filter(v => v.estado === 'ativa'), na = rows.length - ac.length;
   let h = `<p class="sum">${pl(ac.length, 'venda', 'vendas')} · ${nf(sumU(ac))} unidades${na ? ` · ${pl(na, 'anulada', 'anuladas')}, fora dos totais` : ''}</p>`;
   if (!rows.length) h += '<p class="empty">Nenhuma venda com estes filtros.</p>';
@@ -367,22 +366,23 @@ function drawHistList() {
 }
 
 /* ======================= NÚMEROS ======================= */
-let nu = { sc: 'all', eid: '', view: 'grid', c: 0, sort: 'desc', only: true, q: '', max: 60 };
+let nu = { sc: 'all', k: '', view: 'grid', c: 0, sort: 'desc', only: true, q: '', max: 60 };
 function drawNum() {
-  if (nu.sc === 'ed' && !ed(nu.eid)) { const e = ed(ctx.eid) || st.E.find(x => !x.fechada) || st.E[0]; nu.eid = e ? e.id : ''; if (!e) nu.sc = 'all'; }
-  const se = nu.sc === 'ed' ? ed(nu.eid) : null;
+  const ks = S.chavesSorteio(), kc = ctx.sid + '|' + ctx.ds;
+  if (nu.sc === 'ed' && !ks.includes(nu.k)) { nu.k = ks.includes(kc) ? kc : ks[0] || ''; if (!nu.k) nu.sc = 'all'; }
+  const se = nu.sc === 'ed' ? nu.k : null;
   $('#v-numeros').innerHTML = `<h1>Números</h1>
-  <div class="seg"><button data-act="nsc" data-v="all" class="${nu.sc === 'all' ? 'on' : ''}">Total histórico</button><button data-act="nsc" data-v="ed" class="${nu.sc === 'ed' ? 'on' : ''}">Por edição</button></div>
-  ${se ? `<label class="lbl" for="n-ed">Sorteio e edição</label><select class="in" id="n-ed">${S.allS().filter(s => st.E.some(e => e.sorteioId === s.id)).map(s => `<optgroup label="${esc(s.nome)}">${st.E.filter(e => e.sorteioId === s.id).sort((x, y) => y.dataSorteio.localeCompare(x.dataSorteio)).map(e => `<option value="${e.id}"${e.id === nu.eid ? ' selected' : ''}>${esc(s.nome)} ${esc(e.designacao)} · sorteio ${dm(e.dataSorteio)}${e.fechada ? ' (fechada)' : ''}</option>`).join('')}</optgroup>`).join('')}</select>` : ''}
+  <div class="seg"><button data-act="nsc" data-v="all" class="${nu.sc === 'all' ? 'on' : ''}">Total histórico</button><button data-act="nsc" data-v="ed" class="${nu.sc === 'ed' ? 'on' : ''}">Por sorteio</button></div>
+  ${se ? `<label class="lbl" for="n-ed">Sorteio e data</label><select class="in" id="n-ed">${S.allS().filter(s => ks.some(k => k.startsWith(s.id + '|'))).map(s => `<optgroup label="${esc(s.nome)}">${ks.filter(k => k.startsWith(s.id + '|')).map(k => `<option value="${k}"${k === nu.k ? ' selected' : ''}>${esc(s.nome)} · sorteio ${dmy(k.split('|')[1])}</option>`).join('')}</optgroup>`).join('')}</select>` : ''}
   <div class="scope${se ? ' ed' : ''}" id="n-scope"></div>
   <input class="in" id="n-q" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="Pesquisar número (ex.: 7, 25 ou 125)" value="${esc(nu.q)}">
   <div id="n-body"></div>`;
   drawNumBody();
 }
 function drawNumBody() {
-  const se = nu.sc === 'ed' ? ed(nu.eid) : null, m = numStats(se ? se.id : '');
+  const se = nu.sc === 'ed' ? nu.k : null, m = numStats(se || '');
   let tu = 0; m.forEach(o => { tu += o.u; });
-  $('#n-scope').innerHTML = se ? `<b>Só a edição ${esc(lab(se))}</b> (sorteio ${dmy(se.dataSorteio)}${se.fechada ? ', fechada' : ''}). Estes totais não incluem outras edições.<br>${pl(m.size, 'número', 'números')} com vendas · ${nf(tu)} unidades` : `<b>Total histórico</b>: todas as vendas ativas, de todos os sorteios e edições.<br>${pl(m.size, 'número', 'números')} com vendas · ${nf(tu)} unidades`;
+  $('#n-scope').innerHTML = se ? `<b>Só o sorteio ${esc(S.labK(se))}</b>. Estes totais não incluem outros sorteios nem outras datas.<br>${pl(m.size, 'número', 'números')} com vendas · ${nf(tu)} unidades` : `<b>Total histórico</b>: todas as vendas ativas, de todos os sorteios e datas.<br>${pl(m.size, 'número', 'números')} com vendas · ${nf(tu)} unidades`;
   const mx = Math.max(1, ...[...m.values()].map(o => o.u));
   const row = n => { const o = m.get(n); return `<button class="nr" data-act="num" data-v="${n}"><span class="nn tn">${n}</span><span><span class="meta">${o ? `${pl(o.c, 'venda', 'vendas')} · último ${tm(o.last)}` : 'Sem vendas'}</span><span class="tr"><i style="width:${o ? Math.max(2, Math.round(o.u / mx * 100)) : 0}%"></i></span></span><b class="tn">${o ? nf(o.u) : 0} <small>unid.</small></b></button>`; };
   let h = '';
@@ -401,7 +401,7 @@ function drawNumBody() {
         const p = Math.round(14 + 76 * Math.sqrt(o.u / mx));
         h += `<button class="cell${p > 52 ? ' hi' : ''}" style="--p:${p}%" data-act="num" data-v="${n}"><b>${n}</b><span>${o.u}</span></button>`;
       }
-      h += `</div><p class="leg">Cor mais forte = mais unidades${se ? ' nesta edição' : ' no total'}. Toque num número para ver o detalhe.</p>`;
+      h += `</div><p class="leg">Cor mais forte = mais unidades${se ? ' neste sorteio' : ' no total'}. Toque num número para ver o detalhe.</p>`;
     } else {
       const r = nu.only ? [...m.keys()] : ALLN.slice(), U = n => m.get(n)?.u || 0;
       r.sort(nu.sort === 'desc' ? (x, y) => U(y) - U(x) || x.localeCompare(y) : nu.sort === 'asc' ? (x, y) => U(x) - U(y) || x.localeCompare(y) : nu.sort === 'n9' ? (x, y) => y.localeCompare(x) : (x, y) => x.localeCompare(y));
@@ -415,7 +415,7 @@ function drawNumBody() {
 }
 
 /* ======================= MAIS ======================= */
-let mSid = '', armaz = { persist: null, uso: null };
+let armaz = { persist: null, uso: null };
 async function lerArmazenamento() {
   try { armaz.persist = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : 'na'; } catch (_) { armaz.persist = 'na'; }
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); armaz.uso = e.usage; } } catch (_) {}
@@ -430,23 +430,18 @@ async function pedirPersistencia(forcar) {
 }
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function drawMais() {
-  const ue = new Map(); S.act().forEach(v => ue.set(v.edicaoId, (ue.get(v.edicaoId) || 0) + tot(v)));
+  const uk = new Map(); S.act().forEach(v => { const k = S.kV(v); uk.set(k, (uk.get(k) || 0) + tot(v)); });
   const bi = bsInfo();
-  if (!S.actS().some(s => s.id === mSid)) mSid = S.actS()[0].id;
   $('#v-mais').innerHTML = `<div class="hd"><h1>Mais</h1></div>
   <div class="bs-card ${bi.c}"><b>${bi.t}</b><p>${bi.p}</p><button class="btn w" data-act="go" data-v="copias">Fazer cópia de segurança</button></div>
   <button class="menu" data-act="go" data-v="estatisticas"><span>Estatísticas<small>Rankings, evolução e comparação de períodos e sorteios</small></span><span class="chev">›</span></button>
   <button class="menu" data-act="go" data-v="copias"><span>Cópias de segurança e exportação<small>Guardar, recuperar e exportar para CSV</small></span><span class="chev">›</span></button>
-  <h2>Sorteios e edições</h2><p class="sub">Cada tipo de sorteio agrupa as suas edições. Uma edição fechada deixa de ser proposta no registo, mas continua no histórico e na consulta dos números, e pode ser reaberta.</p>
+  <h2>Tipos de sorteio</h2><p class="sub">Cada venda fica associada a um tipo de sorteio e à data do sorteio, escolhidos no registo. Um tipo desativado deixa de aparecer no registo, mas o histórico mantém-se.</p>
   <button class="btn w" data-act="s-new" data-v="mais" style="margin:0 0 12px">+ Criar novo tipo de sorteio</button>
-  ${S.allS().map(s => { const es = st.E.filter(e => e.sorteioId === s.id).sort((a, b) => b.dataSorteio.localeCompare(a.dataSorteio)), nv = st.V.filter(v => S.sid(v) === s.id).length; return `<div class="card${s.ativo ? '' : ' off'}"><div class="sh"><h3>${esc(s.nome)}</h3>${s.predefinido ? '<em class="pill g">Predefinido</em>' : '<em class="pill">Personalizado</em>'}${s.ativo ? '' : '<em class="pill w">Desativado</em>'}</div>
+  ${S.allS().map(s => { const ks = S.chavesSorteio(s.id), nv = st.V.filter(v => S.sid(v) === s.id).length; return `<div class="card${s.ativo ? '' : ' off'}"><div class="sh"><h3>${esc(s.nome)}</h3>${s.predefinido ? '<em class="pill g">Predefinido</em>' : '<em class="pill">Personalizado</em>'}${s.ativo ? '' : '<em class="pill w">Desativado</em>'}</div>
   ${s.observacoes ? `<p class="sub" style="margin:4px 0 6px">${esc(s.observacoes)}</p>` : ''}
-  ${s.predefinido ? '' : `<div class="acts"><button class="lnk" data-act="s-edit" data-v="${s.id}">Alterar nome</button><button class="lnk" data-act="s-tog" data-v="${s.id}">${s.ativo ? 'Desativar' : 'Reativar'}</button>${es.length || nv ? '' : `<button class="lnk dan" data-act="s-delask" data-v="${s.id}">Eliminar</button>`}</div>${es.length || nv ? `<p class="sub" style="margin:0 0 6px">Tem ${pl(es.length, 'edição', 'edições')}${nv ? ' e ' + pl(nv, 'venda', 'vendas') : ''}: não pode ser eliminado, apenas desativado.</p>` : ''}`}
-  ${es.map(e => `<div class="er"><span><b>${esc(e.designacao)}</b><small>Sorteio ${wdS(e.dataSorteio)} ${dmy(e.dataSorteio)} · ${nf(ue.get(e.id) || 0)} unid.</small></span>${e.fechada ? '<em class="pill g">Fechada</em>' : '<em class="pill">Aberta</em>'}<button class="lnk" data-act="tog-ed" data-v="${e.id}">${e.fechada ? 'Reabrir' : 'Fechar'}</button></div>`).join('') || '<p class="sub" style="margin:4px 0 0">Ainda sem edições. Crie a primeira em «Nova edição», abaixo.</p>'}</div>`; }).join('')}
-  <h2>Nova edição</h2>
-  <div class="card"><label class="lbl" for="m-sid" style="margin-top:0">Sorteio</label><select class="in" id="m-sid">${S.actS().map(s => `<option value="${s.id}"${s.id === mSid ? ' selected' : ''}>${esc(s.nome)}</option>`).join('')}</select>
-  <div class="flt"><div><label class="lbl" for="m-des">Edição</label><input class="in" id="m-des" placeholder="Ex.: 51/2026" maxlength="30" autocomplete="off"></div><div><label class="lbl" for="m-dt">Data do sorteio</label><input class="in" type="date" id="m-dt" value="${add(T(), 7)}"></div></div>
-  <button class="btn p w" data-act="m-new">Criar edição</button></div>
+  ${s.predefinido ? '' : `<div class="acts"><button class="lnk" data-act="s-edit" data-v="${s.id}">Alterar nome</button><button class="lnk" data-act="s-tog" data-v="${s.id}">${s.ativo ? 'Desativar' : 'Reativar'}</button>${nv ? '' : `<button class="lnk dan" data-act="s-delask" data-v="${s.id}">Eliminar</button>`}</div>${nv ? `<p class="sub" style="margin:0 0 6px">Tem ${pl(nv, 'venda', 'vendas')}: não pode ser eliminado, apenas desativado.</p>` : ''}`}
+  ${ks.slice(0, 5).map(k => { const d = k.split('|')[1]; return `<div class="er"><span><b>Sorteio ${wdS(d)} ${dmy(d)}</b><small>${nf(uk.get(k) || 0)} unid. vendidas</small></span></div>`; }).join('')}${ks.length > 5 ? `<p class="sub" style="margin:4px 0 0">E mais ${pl(ks.length - 5, 'data', 'datas')} de sorteio (ver no Histórico).</p>` : ''}${ks.length ? '' : '<p class="sub" style="margin:4px 0 0">Ainda sem vendas.</p>'}</div>`; }).join('')}
   <h2>Aplicação</h2>
   <div class="card">
    <dl class="kv"><dt>Instalação</dt><dd>${standalone() ? 'Aberta como aplicação instalada' : APP.installPrompt ? 'Pode ser instalada' : 'Aberta no navegador'}</dd>
@@ -470,13 +465,13 @@ function drawCopias() {
   $('#v-copias').innerHTML = `<div class="bar-top"><button class="lnk" data-act="go" data-v="mais">‹ Mais</button></div><h1>Cópias de segurança</h1>
   <div class="bs-card ${bi.c}"><b>${bi.t}</b><p>${bi.p}</p></div>
   <h2>Fazer uma cópia completa</h2>
-  <p class="sub">Guarda todas as vendas, sorteios, edições e o registo de alterações num ficheiro JSON. Envie-o para fora do telemóvel (Google Drive, email ou computador): uma cópia que fica só no telemóvel não protege contra perda ou avaria.</p>
+  <p class="sub">Guarda todas as vendas, sorteios, datas de sorteio e o registo de alterações num ficheiro JSON. Envie-o para fora do telemóvel (Google Drive, email ou computador): uma cópia que fica só no telemóvel não protege contra perda ou avaria.</p>
   <div class="row2">${partilhaOK ? '<button class="btn p" data-act="bk-share">Partilhar cópia</button>' : ''}<button class="btn${partilhaOK ? '' : ' p'}" data-act="bk-save"${partilhaOK ? '' : ' style="grid-column:1/-1"'}>Guardar ficheiro</button></div>
   <h2>Recuperar uma cópia</h2>
   <p class="sub">Use para recuperar dados ou passar para outro telemóvel. Primeiro escolha o ficheiro: a aplicação mostra o que contém antes de alterar alguma coisa.</p>
   <button class="btn w" data-act="imp-pick">Escolher ficheiro de cópia…</button>
   ${imp ? (imp.ok ? `<div class="card" style="margin-top:10px"><b>${esc(imp.nome)}</b>
-   <dl class="kv"><dt>Criada em</dt><dd>${r.exportadoEm ? dt(Date.parse(r.exportadoEm)) : '—'}</dd><dt>Vendas</dt><dd>${nf(r.vendas)} (${nf(r.ativas)} ativas · ${nf(r.unidades)} unid.)</dd><dt>Período</dt><dd>${r.de ? dmy(r.de) + ' a ' + dmy(r.ate) : '—'}</dd><dt>Sorteios</dt><dd>${r.sorteios}</dd><dt>Edições</dt><dd>${r.edicoes}</dd><dt>Alterações</dt><dd>${r.alteracoes}</dd></dl>
+   <dl class="kv"><dt>Criada em</dt><dd>${r.exportadoEm ? dt(Date.parse(r.exportadoEm)) : '—'}</dd><dt>Vendas</dt><dd>${nf(r.vendas)} (${nf(r.ativas)} ativas · ${nf(r.unidades)} unid.)</dd><dt>Período</dt><dd>${r.de ? dmy(r.de) + ' a ' + dmy(r.ate) : '—'}</dd><dt>Sorteios</dt><dd>${r.sorteios}</dd><dt>Alterações</dt><dd>${r.alteracoes}</dd></dl>
    <button class="btn p w" data-act="imp-merge">Juntar aos dados atuais</button>
    <p class="sub">Acrescenta o que falta e mantém o que já existe. Não cria duplicados: uma venda que já existe não é repetida.</p>
    <button class="btn a w" data-act="imp-replace">Substituir todos os dados</button>
@@ -484,7 +479,7 @@ function drawCopias() {
    <button class="btn w" data-act="imp-cancel">Cancelar</button></div>`
    : `<div class="card" style="margin-top:10px"><b>Não é possível usar este ficheiro</b><ul class="errs">${imp.erros.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn w" data-act="imp-cancel">Fechar</button></div>`) : ''}
   <h2>Exportar para consulta (CSV)</h2>
-  <p class="sub">Uma linha por número vendido, com a venda, as datas, o sorteio, a edição, as unidades e o estado. Abre no Excel ou no Google Sheets. Não serve para recuperar dados: para isso use a cópia completa.</p>
+  <p class="sub">Uma linha por número vendido, com a venda, as datas, o sorteio, a data do sorteio, as unidades e o estado. Abre no Excel ou no Google Sheets. Não serve para recuperar dados: para isso use a cópia completa.</p>
   <div class="row2">${partilhaOK ? '<button class="btn" data-act="csv-share">Partilhar CSV</button>' : ''}<button class="btn" data-act="csv-save"${partilhaOK ? '' : ' style="grid-column:1/-1"'}>Guardar CSV</button></div>
   <div class="note">Mudar de telemóvel: no telemóvel antigo faça «Guardar ficheiro» e envie-o para o novo (Drive ou email). No novo, instale a aplicação, abra «Escolher ficheiro de cópia…» e use «Substituir todos os dados» (ou «Juntar», se já tiver registado vendas no novo).</div>`;
 }
@@ -497,7 +492,7 @@ async function entregar(nome, blob, partilha, titulo) {
 }
 function depoisDeImportar(r) {
   imp = null;
-  ctx = validCtx({ sid: ctx.sid, eid: ctx.eid, data: ctx.data });
+  ctx = validCtx(ctx);
   const partes = [pl(r.novos, 'registo novo', 'registos novos')];
   if (r.atualizados) partes.push(pl(r.atualizados, 'atualizado', 'atualizados'));
   if (r.iguais) partes.push(`${nf(r.iguais)} já ${r.iguais === 1 ? 'existia' : 'existiam'}`);
@@ -576,7 +571,8 @@ async function run(fn) {
 }
 export function onVisible() {
   const t = T();
-  if (t !== lastDay) { if (!corr && ctx.data === lastDay) ctx.data = t; lastDay = t; render(); }
+  // Num dia novo, a data do sorteio volta a ter de ser escolhida (nunca é preenchida automaticamente).
+  if (t !== lastDay) { if (!corr) { if (ctx.data === lastDay) ctx.data = t; ctx.ds = ''; } lastDay = t; render(); }
 }
 export function showUpdate(fn) { const u = $('#upd'); u.hidden = false; u.querySelector('button').onclick = fn; }
 
@@ -589,23 +585,21 @@ function bind() {
     const a = t.dataset.act, v = t.dataset.v;
     switch (a) {
       case 'go': go(v); break;
-      case 'ctx': tmp = { ...ctx, cl: false }; openSheet(ctxSheet); break;
+      case 'ctx': tmp = { ...ctx }; openSheet(ctxSheet); break;
       case 'fnum': if (cur.edit >= 0) newCur(); cur.f = 'num'; setMsg(HINT); drawReg(); break;
       case 'funi': if (cur.num.length === 3 || cur.edit >= 0) { cur.f = 'uni'; setMsg('Agora as unidades.'); } else if (cur.num) { cur.num = cur.num.padStart(3, '0'); toUni(); } else { setMsg('Escreva primeiro o número.', 'e'); errF = 'num'; } drawReg(); break;
       case 'ln': { const i = +v; cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
       case 'rm': { const i = +v, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => { lines.splice(Math.min(i, lines.length), 0, l); setMsg(`${l.numero} reposto.`, 'k'); drawReg(); }); break; }
       case 'save': save(); break;
       case 'corr-cancel': endCorr(); setMsg('Correção cancelada. A venda original não foi alterada.'); drawReg(); break;
-      case 'corr-ok': run(async () => { const id = corr.id; await S.corrigirVenda(id, { dataVenda: ctx.data, edicaoId: ctx.eid, linhas: preview() }, $('#c-mot').value); endCorr(); last = id; closeAll(); setMsg('Correção guardada. Pronto para a próxima venda.', 'k'); drawReg(); toast('Venda corrigida. O registo de alterações guarda os valores anteriores.'); }); break;
+      case 'corr-ok': run(async () => { const id = corr.id; await S.corrigirVenda(id, { dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: preview() }, $('#c-mot').value); endCorr(); last = id; closeAll(); setMsg('Correção guardada. Pronto para a próxima venda.', 'k'); drawReg(); toast('Venda corrigida. O registo de alterações guarda os valores anteriores.'); }); break;
       case 'corrigir': startCorr(v); break;
       case 'close': closeAll(); break;
       case 'back': back(); break;
       case 'c-today': tmp.data = T(); drawSheet(); break;
-      case 'c-sid': { tmp.sid = v; tmp.cl = false; const d = S.defEd(v, tmp.data); tmp.eid = d ? d.id : null; drawSheet(); break; }
-      case 'c-eid': tmp.eid = v; drawSheet(); break;
-      case 'c-closed': tmp.cl = !tmp.cl; drawSheet(); break;
-      case 'c-new': run(async () => { const e = await S.criarEdicao(tmp.sid, $('#c-des').value, $('#c-dt').value); tmp.eid = e.id; drawSheet(); toast(`Edição ${e.designacao} criada.`); }); break;
-      case 'c-ok': ctx = { data: tmp.data, sid: tmp.sid, eid: tmp.eid }; closeAll(); setMsg('Data e sorteio atualizados.', 'k'); drawReg(); break;
+      case 'c-sid': if (tmp.sid !== v) { tmp.sid = v; tmp.ds = ''; } drawSheet(); break;
+      case 'c-dsug': tmp.ds = v; drawSheet(); break;
+      case 'c-ok': if (!validDate(tmp.ds)) { toast('Escolha a data do sorteio.'); break; } ctx = { data: tmp.data, sid: tmp.sid, ds: tmp.ds }; closeAll(); setMsg('Data e sorteio atualizados.', 'k'); drawReg(); break;
       case 'venda': openSheet(() => vendaSheet(v)); break;
       case 'talao': openSheet(() => talaoSheet(v)); break;
       case 'rawbt': {
@@ -647,24 +641,18 @@ function bind() {
       case 'nmore': nu.max += 60; drawNumBody(); break;
       case 'ep': es.p = v; drawEst(); break;
       case 'eg': es.g = v; drawEst(); break;
-      case 'tog-ed': run(async () => {
-        const e = ed(v), fechada = !e.fechada; await S.fecharEdicao(v, fechada); let extra = '';
-        if (fechada && ctx.eid === v && !corr) { const d = S.defEd(ctx.sid, ctx.data); ctx.eid = d ? d.id : null; extra = d ? ` O registo passa a usar a ${d.designacao}.` : ' O registo fica sem edição escolhida.'; }
-        drawMais(); toast(`Edição ${e.designacao} ${fechada ? 'fechada' : 'reaberta'}.${extra}`);
-      }); break;
-      case 'm-new': run(async () => { const e = await S.criarEdicao($('#m-sid').value, $('#m-des').value, $('#m-dt').value); mSid = e.sorteioId; drawMais(); toast(`Edição ${so(e.sorteioId).nome} ${e.designacao} criada.`); }); break;
       case 's-new': sf = { id: null, from: v }; openSheet(sorteioSheet); setTimeout(() => { const i = $('#s-nome'); if (i) i.focus(); }, 260); break;
       case 's-edit': sf = { id: v, from: 'mais' }; openSheet(sorteioSheet); break;
       case 's-save': run(async () => {
         const nome = $('#s-nome').value, obs = $('#s-obs').value, er = $('#s-err');
         try {
           if (sf.id) { const old = so(sf.id).nome, s = await S.alterarSorteio(sf.id, nome, obs); back(); render(); toast(old === s.nome ? 'Sorteio atualizado.' : `${old} passou a chamar-se ${s.nome}.`); }
-          else { const s = await S.criarSorteio(nome, obs); if (sf.from === 'ctx') { tmp.sid = s.id; tmp.eid = null; tmp.cl = false; } else mSid = s.id; back(); render(); toast(`Sorteio ${s.nome} criado. Crie agora a primeira edição.`); }
+          else { const s = await S.criarSorteio(nome, obs); if (sf.from === 'ctx') { tmp.sid = s.id; tmp.ds = ''; } back(); render(); toast(`Sorteio ${s.nome} criado.`); }
         } catch (e) { er.textContent = e.message; $('#s-nome').focus(); }
       }); break;
       case 's-tog': run(async () => {
         const s = so(v), ativo = !s.ativo; await S.ativarSorteio(v, ativo); let extra = '';
-        if (!ativo && ctx.sid === v && !corr) { ctx = validCtx({ sid: ctx.sid, eid: ctx.eid, data: ctx.data }); extra = ` O registo passa a usar ${so(ctx.sid).nome}.`; }
+        if (!ativo && ctx.sid === v && !corr) { ctx = validCtx(ctx); extra = ` O registo passa a usar ${so(ctx.sid).nome}.`; }
         drawMais(); toast(ativo ? `${s.nome} reativado.` : `${s.nome} desativado: deixa de aparecer no registo, mas o histórico mantém-se.${extra}`);
       }); break;
       case 's-delask': openSheet(() => sDelSheet(v)); break;
@@ -690,17 +678,17 @@ function bind() {
     const t = ev.target;
     switch (t.id) {
       case 'c-date': tmp.data = t.value || T(); drawSheet(); break;
+      case 'c-ds': tmp.ds = validDate(t.value) ? t.value : ''; drawSheet(); break;
       case 'i-sid': ini.sid = t.value; drawIni(); break;
       case 'i-a': ini.a = t.value; drawIni(); break;
       case 'i-b': ini.b = t.value; drawIni(); break;
-      case 'h-sid': hi.sid = t.value; hi.eid = ''; drawHist(); break;
-      case 'h-eid': hi.eid = t.value; drawHist(); break;
+      case 'h-sid': hi.sid = t.value; hi.k = ''; drawHist(); break;
+      case 'h-k': hi.k = t.value; drawHist(); break;
       case 'h-mu': hi.mu = +t.value; drawHist(); break;
       case 'h-a': hi.a = t.value; drawHist(); break;
       case 'h-b': hi.b = t.value; drawHist(); break;
-      case 'n-ed': nu.eid = t.value; drawNum(); break;
+      case 'n-ed': nu.k = t.value; drawNum(); break;
       case 'n-sort': nu.sort = t.value; nu.max = 60; drawNumBody(); break;
-      case 'm-sid': mSid = t.value; break;
       case 'e-sid': es.sid = t.value; drawEst(); break;
       case 'e-a': es.a = t.value; drawEst(); break;
       case 'e-b': es.b = t.value; drawEst(); break;
@@ -727,7 +715,7 @@ function bind() {
     else if (ev.key === 'Enter') { if (ev.target.tagName === 'BUTTON' && !ev.target.closest('#pad')) return; key('ok'); ev.preventDefault(); }
   });
   addEventListener('hashchange', () => go());
-  S.onExternalChange(() => { ctx = corr ? ctx : validCtx({ sid: ctx.sid, eid: ctx.eid, data: ctx.data }); render(); });
+  S.onExternalChange(() => { ctx = corr ? ctx : validCtx(ctx); render(); });
 }
 export function init() {
   loadDraft(); bind(); go();

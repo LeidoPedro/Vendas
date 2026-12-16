@@ -33,9 +33,16 @@ export function linhasTalao(v) {
   const e = ed(v.edicaoId), s = e && so(e.sorteioId);
   const L = [];
   for (const p of partir(s ? s.nome : '', COLUNAS_DUPLA)) L.push({ t: p, c: 1, b: 1, d: 1 });
+  L.push({ t: '' });
+  // Data do sorteio associada à venda (tipo + data escolhidos no registo ou na última correção).
+  L.push({ t: 'DATA DO SORTEIO', c: 1 });
+  L.push({ t: e ? e.dataSorteio.split('-').reverse().join('-') : '', c: 1 });
+  L.push({ t: '' });
   // Data e hora do registo original da venda (registadoEm): nunca a data ou hora atual.
+  L.push({ t: 'DATA DE REGISTO', c: 1 });
   L.push({ t: dataHifen(v.registadoEm), c: 1 });
   L.push({ t: hm(v.registadoEm), c: 1 });
+  L.push({ t: '' });
   L.push({ t: TRACO });
   // Tabela aprovada no teste 1: N.º (3) | UNIDADE termina na coluna 18 | VALOR termina na coluna 32.
   L.push({ t: 'N.º' + 'UNIDADE'.padStart(15) + 'VALOR'.padStart(14), b: 1 });

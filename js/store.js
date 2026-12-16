@@ -1,7 +1,7 @@
 // Estado em memória (cópia fiel do IndexedDB) e todas as operações que alteram dados.
 // Regra: primeiro grava-se na base de dados (numa transação); só depois se atualiza a memória.
 import * as db from './db.js';
-import { uid, validNum, validUni, validDate } from './util.js';
+import { uid, validNum, validUni, validDate, dmy } from './util.js';
 
 export const st = { S: [], E: [], V: [], A: [], meta: {} };
 export const PREDEF = [['tb', 'Totobola'], ['em', 'Euromilhões'], ['lc', 'Lotaria Clássica'], ['lp', 'Lotaria Popular']];
@@ -35,14 +35,27 @@ export const so = id => st.S.find(s => s.id === id);
 export const tot = v => v.linhas.reduce((a, l) => a + l.unidades, 0);
 export const act = () => st.V.filter(v => v.estado === 'ativa');
 export const sid = v => { const e = ed(v.edicaoId); return e ? e.sorteioId : ''; };
-export const lab = e => e ? (so(e.sorteioId)?.nome ?? '?') + ' · ' + e.designacao : '—';
+// Um sorteio identifica-se pelo tipo e pela data. Na base de dados, cada par tipo + data corresponde a um registo da
+// tabela «edicoes» (nome interno, mantido por compatibilidade com as versões 1.0 e 1.1 e com as cópias de segurança).
+// A venda aponta para esse registo (edicaoId); o registo nunca é alterado depois de criado.
+export const dsV = v => ed(v.edicaoId)?.dataSorteio ?? '';
+export const kE = e => e ? e.sorteioId + '|' + e.dataSorteio : '';
+export const kV = v => kE(ed(v.edicaoId));
+export const labK = k => { if (!k) return '—'; const [s, d] = k.split('|'); return (so(s)?.nome ?? '?') + ' · ' + dmy(d); };
+export const lab = e => e ? labK(kE(e)) : '—';
+// Pares tipo + data que têm vendas (ativas ou anuladas), do mais recente para o mais antigo.
+export function chavesSorteio(sorteioId) {
+  const m = new Set();
+  for (const v of st.V) { const k = kV(v); if (k && (!sorteioId || k.startsWith(sorteioId + '|'))) m.add(k); }
+  return [...m].sort((a, b) => b.split('|')[1].localeCompare(a.split('|')[1]) || a.localeCompare(b));
+}
+// Sugestões de data do sorteio: datas já usadas com este tipo, iguais ou posteriores à data da venda (nunca escolhidas sozinhas).
+export function sugestoesData(sorteioId, dataVenda) {
+  return [...new Set(st.E.filter(e => e.sorteioId === sorteioId && e.dataSorteio >= dataVenda).map(e => e.dataSorteio))].sort().slice(0, 3);
+}
 export const sortS = arr => arr.slice().sort((a, b) => (a.predefinido === b.predefinido ? 0 : a.predefinido ? -1 : 1) || (a.ordem ?? 99) - (b.ordem ?? 99) || a.nome.localeCompare(b.nome, 'pt'));
 export const allS = () => sortS(st.S);
 export const actS = () => sortS(st.S.filter(s => s.ativo));
-export function defEd(sorteioId, data) {
-  const o = st.E.filter(e => e.sorteioId === sorteioId && !e.fechada).sort((a, b) => a.dataSorteio.localeCompare(b.dataSorteio));
-  return o.find(e => e.dataSorteio >= data) || o[o.length - 1] || null;
-}
 const norm = s => String(s ?? '').trim().replace(/\s+/g, ' ');
 const same = (a, b) => a.toLocaleLowerCase('pt') === b.toLocaleLowerCase('pt');
 const snap = v => ({ dataVenda: v.dataVenda, edicaoId: v.edicaoId, linhas: v.linhas.map(l => ({ ...l })), estado: v.estado });
@@ -60,17 +73,29 @@ export function cleanLinhas(linhas) {
   if (!m.size) throw new Error('A venda não tem números.');
   return [...m].map(([numero, unidades]) => ({ numero, unidades }));
 }
-function checkVenda(dataVenda, edicaoId) {
+function checkVenda(dataVenda, sorteioId, dataSorteio) {
   if (!validDate(dataVenda)) throw new Error('Data da venda inválida.');
-  if (!ed(edicaoId)) throw new Error('Escolha uma edição válida.');
+  if (!so(sorteioId)) throw new Error('Escolha o tipo de sorteio.');
+  if (!validDate(dataSorteio)) throw new Error('Escolha a data do sorteio.');
+}
+// Procura (ou cria) o registo do sorteio tipo + data, dentro da transação de quem o chama.
+// Se houver mais do que um (dados antigos com edições na mesma data), usa o mais antigo.
+async function registoSorteio(s, sorteioId, dataSorteio, now, novos) {
+  const ex = (await db.req(s.edicoes.index('sorteioId').getAll(sorteioId))).filter(e => e.dataSorteio === dataSorteio)
+    .sort((a, b) => (a.criadoEm || 0) - (b.criadoEm || 0));
+  if (ex.length) return ex[0];
+  const [y, m, d] = dataSorteio.split('-');
+  const e = { id: uid(), sorteioId, designacao: `${d}-${m}-${y}`, dataSorteio, fechada: false, criadoEm: now, alteradoEm: now };
+  await db.req(s.edicoes.add(e)); novos.push(e);
+  return e;
 }
 
 /* ---------- vendas ---------- */
-export async function criarVenda({ dataVenda, edicaoId, linhas, chave }) {
-  checkVenda(dataVenda, edicaoId);
+export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, chave }) {
+  checkVenda(dataVenda, sorteioId, dataSorteio);
   const L = cleanLinhas(linhas);
-  const now = Date.now();
-  const res = await db.run(['vendas', 'alteracoes', 'meta'], 'readwrite', async s => {
+  const now = Date.now(), novos = [];
+  const res = await db.run(['vendas', 'alteracoes', 'meta', 'edicoes'], 'readwrite', async s => {
     // Proteção contra duplicação: a mesma chave de rascunho nunca cria duas vendas.
     if (chave) {
       const ex = await db.req(s.vendas.index('chave').get(chave));
@@ -79,6 +104,7 @@ export async function criarVenda({ dataVenda, edicaoId, linhas, chave }) {
     const m = await db.req(s.meta.get('contador'));
     let n = (m ? m.valor : 0) + 1;
     while (await db.req(s.vendas.index('codigo').getKey(cod(n)))) n++;
+    const edicaoId = (await registoSorteio(s, sorteioId, dataSorteio, now, novos)).id;
     const venda = { id: uid(), codigo: cod(n), dataVenda, edicaoId, linhas: L, estado: 'ativa', registadoEm: now, alteradoEm: now, versao: 1 };
     if (chave) venda.chave = chave;
     await db.req(s.vendas.add(venda));
@@ -87,16 +113,16 @@ export async function criarVenda({ dataVenda, edicaoId, linhas, chave }) {
     await db.req(s.meta.put({ chave: 'contador', valor: n }));
     return { venda, alt, n };
   });
-  if (!res.repetida) { st.V.push(res.venda); st.A.push(res.alt); st.meta.contador = res.n; changed(); }
+  if (!res.repetida) { st.E.push(...novos); st.V.push(res.venda); st.A.push(res.alt); st.meta.contador = res.n; changed(); }
   return res.venda;
 }
 
 async function mudarVenda(id, fn, tipo, motivo) {
-  const now = Date.now();
-  const res = await db.run(['vendas', 'alteracoes'], 'readwrite', async s => {
+  const now = Date.now(), novos = [];
+  const res = await db.run(['vendas', 'alteracoes', 'edicoes'], 'readwrite', async s => {
     const cur = await db.req(s.vendas.get(id));
     if (!cur) throw new Error('Venda não encontrada.');
-    const nv = fn(structuredClone(cur));
+    const nv = await fn(structuredClone(cur), s, now, novos);
     nv.versao = (cur.versao || 1) + 1; nv.alteradoEm = now;
     await db.req(s.vendas.put(nv));
     const alt = { id: uid(), vendaId: id, tipo, em: now, motivo: norm(motivo), antes: snap(cur), depois: snap(nv) };
@@ -105,15 +131,18 @@ async function mudarVenda(id, fn, tipo, motivo) {
   });
   const i = st.V.findIndex(v => v.id === id);
   if (i >= 0) st.V[i] = res.nv; else st.V.push(res.nv);
-  st.A.push(res.alt); changed();
+  st.E.push(...novos); st.A.push(res.alt); changed();
   return res.nv;
 }
-export function corrigirVenda(id, { dataVenda, edicaoId, linhas }, motivo) {
-  checkVenda(dataVenda, edicaoId);
+export function corrigirVenda(id, { dataVenda, sorteioId, dataSorteio, linhas }, motivo) {
+  checkVenda(dataVenda, sorteioId, dataSorteio);
   const L = cleanLinhas(linhas);
-  return mudarVenda(id, v => {
+  return mudarVenda(id, async (v, s, now, novos) => {
     if (v.estado !== 'ativa') throw new Error('Só é possível corrigir vendas ativas. Reative a venda primeiro.');
     const antes = JSON.stringify([v.dataVenda, v.edicaoId, v.linhas]);
+    // Se o tipo e a data do sorteio não mudaram, a venda mantém o mesmo registo.
+    const atual = await db.req(s.edicoes.get(v.edicaoId));
+    const edicaoId = atual && atual.sorteioId === sorteioId && atual.dataSorteio === dataSorteio ? atual.id : (await registoSorteio(s, sorteioId, dataSorteio, now, novos)).id;
     v.dataVenda = dataVenda; v.edicaoId = edicaoId; v.linhas = L;
     if (antes === JSON.stringify([v.dataVenda, v.edicaoId, v.linhas])) throw new Error('Não há alterações para guardar.');
     return v;
@@ -151,34 +180,18 @@ export function ativarSorteio(id, ativo) {
 }
 export async function eliminarSorteio(id) {
   const s = so(id); if (!s || s.predefinido) throw new Error('Este sorteio não pode ser eliminado.');
-  await db.run(['sorteios', 'edicoes'], 'readwrite', async t => {
-    const n = await db.req(t.edicoes.index('sorteioId').count(id));
-    if (n) throw new Error('Este sorteio já tem edições: só pode ser desativado.');
+  // Só se elimina um tipo sem vendas. Registos de datas sem vendas (possíveis em dados da versão 1.1) são apagados com ele.
+  const vazios = [];
+  await db.run(['sorteios', 'edicoes', 'vendas'], 'readwrite', async t => {
+    for (const e of await db.req(t.edicoes.index('sorteioId').getAll(id))) {
+      if (await db.req(t.vendas.index('edicaoId').count(e.id))) throw new Error('Este sorteio já tem vendas registadas: só pode ser desativado.');
+      vazios.push(e.id);
+    }
+    for (const eid of vazios) await db.req(t.edicoes.delete(eid));
     await db.req(t.sorteios.delete(id));
   });
+  st.E = st.E.filter(e => !vazios.includes(e.id));
   st.S = st.S.filter(x => x.id !== id); changed();
-}
-
-/* ---------- edições ---------- */
-async function putEdicao(e) {
-  await db.run(['edicoes'], 'readwrite', t => db.req(t.edicoes.put(e)));
-  const i = st.E.findIndex(x => x.id === e.id);
-  if (i >= 0) st.E[i] = e; else st.E.push(e);
-  changed(); return e;
-}
-export function criarEdicao(sorteioId, designacao, dataSorteio) {
-  const d = norm(designacao);
-  if (!so(sorteioId)) throw new Error('Escolha o sorteio.');
-  if (!d) throw new Error('Indique a designação da edição.');
-  if (d.length > 30) throw new Error('A designação pode ter no máximo 30 caracteres.');
-  if (!validDate(dataSorteio)) throw new Error('Indique a data do sorteio.');
-  if (st.E.some(e => e.sorteioId === sorteioId && same(e.designacao, d))) throw new Error(`Já existe a edição ${d} deste sorteio.`);
-  const now = Date.now();
-  return putEdicao({ id: uid(), sorteioId, designacao: d, dataSorteio, fechada: false, criadoEm: now, alteradoEm: now });
-}
-export function fecharEdicao(id, fechada) {
-  const e = ed(id); if (!e) throw new Error('Edição não encontrada.');
-  return putEdicao({ ...e, fechada, alteradoEm: Date.now() });
 }
 
 /* ---------- meta ---------- */
