@@ -1,10 +1,10 @@
 // Service Worker: guarda os ficheiros da aplicação para funcionar sem Internet.
 // NÃO guarda nem toca nos dados (esses estão no IndexedDB).
 // Ao publicar uma versão nova, mude VERSAO: o telemóvel mostra «Há uma versão nova» e atualiza quando o utilizador tocar em Atualizar.
-const VERSAO = 'rv-1.0.0';
+const VERSAO = 'rv-1.1.0';
 const FICHEIROS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/main.js', 'js/ui.js', 'js/store.js', 'js/db.js', 'js/backup.js', 'js/util.js',
+  'js/main.js', 'js/ui.js', 'js/store.js', 'js/db.js', 'js/backup.js', 'js/util.js', 'js/talao.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'
 ];
 

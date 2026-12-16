@@ -15,6 +15,7 @@ js/ui.js                ecrãs e botões
 js/store.js             regras e gravação das vendas, sorteios e edições
 js/db.js                base de dados no telemóvel (IndexedDB)
 js/backup.js            cópias de segurança (JSON) e exportação CSV
+js/talao.js             talão de 58 mm e impressão pelo RawBT
 js/util.js              datas e validações
 icons/                  ícones da aplicação
 ```
@@ -65,16 +66,39 @@ Perde os dados se limpar os dados do Chrome, desinstalar a aplicação, ou se o 
 
 **CSV:** serve para consultar os dados no Excel ou no Google Sheets, não para recuperar dados. Ao abrir no Excel com duplo clique, os zeros à esquerda podem desaparecer (007 passa a 7). Para os manter, use **Dados → De Texto/CSV** e defina a coluna «Número» como texto.
 
-## 6. Impressão de talões
+## 6. Impressão de talões (58 mm, RawBT)
 
-No talão da venda (logo depois de guardar, ou mais tarde no Histórico), escolha 58 mm ou 80 mm e toque em **Imprimir ou guardar PDF**. Abre-se o menu de impressão do Android:
+A aplicação imprime talões em papel térmico de **58 mm** na impressora **Go Infinity RPP02N** (Bluetooth), através da app gratuita **RawBT**.
 
-- **Impressora térmica:** precisa de aparecer nesse menu. Normalmente isso exige instalar o serviço de impressão do fabricante ou uma app como a RawBT. Teste com a sua impressora.
-- **PDF:** escolha **Guardar como PDF**.
+**Preparar (uma vez):**
+1. Ligue a impressora e emparelhe-a em **Definições → Bluetooth** do telemóvel (PIN habitual: `0000` ou `1234`).
+2. Instale o **RawBT** a partir da Play Store.
+3. No RawBT, escolha a ligação **Bluetooth**, a impressora **RPP02N**, o controlador **ESC/POS** e o papel **58 mm**.
+
+**Imprimir:** abra o talão (botão **Talão** logo depois de guardar a venda, ou **Ver talão** no Histórico) e toque **uma vez** em **Imprimir (RawBT)**. O botão fica bloqueado 5 segundos para evitar talões repetidos.
+
+**O talão mostra:**
+- o nome do sorteio da venda;
+- a **data e a hora do registo original** da venda (DD-MM-AAAA e HH:MM). Um talão reimpresso mais tarde mantém sempre a data e a hora originais;
+- os números, as unidades e o valor de cada número;
+- o resumo: NÚMEROS (quantos números diferentes), UNIDADES e MONTANTE.
+
+O valor é calculado ao imprimir, a **0,50 € por unidade** em todas as lotarias. Os valores não são guardados nos dados da aplicação nem aparecem no CSV ou nas estatísticas.
+
+**Vendas anuladas** não imprimem talão. Continuam no Histórico, com todas as funções de consulta e a possibilidade de reativar.
+
+**Alternativa:** **Imprimir ou guardar PDF** abre o menu de impressão do Android (por exemplo, para **Guardar como PDF**).
+
+**Se não imprimir:**
+- Se o Chrome abrir a Play Store, o RawBT não está instalado.
+- Se o RawBT abrir mas não imprimir, confirme no RawBT que a impressora está selecionada e ligada, e que tem bateria.
+- Se o € ou os acentos saírem trocados, a impressora não está na tabela de caracteres CP858: desligue e volte a ligar a impressora e imprima de novo.
+
+**Detalhe técnico:** cada talão começa com `ESC @`, `FS .` (desliga o modo chinês), `ESC t 19` (tabela CP858, com € e acentos) e a letra normal (32 colunas, 384 pontos). Esta configuração foi validada na RPP02N.
 
 ## 7. Publicar uma versão nova (só se o código for alterado)
 
-1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.0.0` para `rv-1.0.1`). Em `js/ui.js`, mude `versao: '1.0.0'` para o mesmo número.
+1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.1.0` para `rv-1.1.1`). Em `js/ui.js`, mude `versao: '1.1.0'` para o mesmo número.
 2. Envie os ficheiros alterados para o repositório (**Add file → Upload files**, por cima dos antigos).
 3. No telemóvel aparece «Há uma versão nova da aplicação». Toque em **Atualizar**. **Os dados não são afetados.**
 
