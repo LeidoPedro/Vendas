@@ -1,6 +1,6 @@
 # Registo de Vendas: publicação, instalação e manutenção
 
-Aplicação para registar e consultar as unidades vendidas dos números 001 a 999, por data, sorteio e edição.
+Aplicação para registar e consultar as unidades vendidas dos números 001 a 999, por data da venda, tipo de sorteio e data do sorteio.
 Funciona no telemóvel como uma aplicação instalada, sem servidor, sem contas e sem custos.
 
 ## 1. Ficheiros
@@ -12,7 +12,7 @@ sw.js                   funcionamento sem Internet e atualizações
 css/app.css             aspeto visual
 js/main.js              arranque
 js/ui.js                ecrãs e botões
-js/store.js             regras e gravação das vendas, sorteios e edições
+js/store.js             regras e gravação das vendas e dos sorteios
 js/db.js                base de dados no telemóvel (IndexedDB)
 js/backup.js            cópias de segurança (JSON) e exportação CSV
 js/talao.js             talão de 58 mm e impressão pelo RawBT
@@ -48,7 +48,7 @@ O repositório é público: qualquer pessoa pode ver o **código**, mas **nenhum
 
 ## 4. Primeiros passos
 
-1. Toque no cabeçalho do **Registar** e crie a primeira edição (por exemplo «49/2026», com a data do sorteio).
+1. Toque no cabeçalho do **Registar**, escolha o tipo de sorteio e a **data do sorteio** e toque em **Usar nesta venda**. A data do sorteio é sempre escolhida por si: a aplicação pode sugerir datas já usadas, mas nunca a escolhe sozinha. A escolha mantém-se para as vendas seguintes desse dia.
 2. Registe as vendas: número, unidades, **Adicionar** e, no fim, **Guardar venda**.
 3. Faça uma cópia de segurança logo no primeiro dia.
 
@@ -79,7 +79,8 @@ A aplicação imprime talões em papel térmico de **58 mm** na impressora **Go 
 
 **O talão mostra:**
 - o nome do sorteio da venda;
-- a **data e a hora do registo original** da venda (DD-MM-AAAA e HH:MM). Um talão reimpresso mais tarde mantém sempre a data e a hora originais;
+- a **DATA DO SORTEIO** associada à venda (DD-MM-AAAA);
+- a **DATA DE REGISTO** e a hora do registo original da venda (DD-MM-AAAA e HH:MM). Um talão reimpresso mais tarde mantém sempre as datas e a hora originais;
 - os números, as unidades e o valor de cada número;
 - o resumo: NÚMEROS (quantos números diferentes), UNIDADES e MONTANTE.
 
@@ -98,7 +99,7 @@ O valor é calculado ao imprimir, a **0,50 € por unidade** em todas as lotaria
 
 ## 7. Publicar uma versão nova (só se o código for alterado)
 
-1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.1.0` para `rv-1.1.1`). Em `js/ui.js`, mude `versao: '1.1.0'` para o mesmo número.
+1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.2.0` para `rv-1.2.1`). Em `js/ui.js`, mude `versao: '1.2.0'` para o mesmo número.
 2. Envie os ficheiros alterados para o repositório (**Add file → Upload files**, por cima dos antigos).
 3. No telemóvel aparece «Há uma versão nova da aplicação». Toque em **Atualizar**. **Os dados não são afetados.**
 
