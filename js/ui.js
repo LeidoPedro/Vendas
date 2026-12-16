@@ -2,8 +2,9 @@
 import { $, esc, pad, iso, pd, add, today as T, daysBetween, MO, dm, dmy, wdS, longD, dt, tm, nf, pl, uid, validNum } from './util.js';
 import * as S from './store.js';
 import * as B from './backup.js';
+import * as TL from './talao.js';
 const st = S.st, ed = S.ed, so = S.so, tot = S.tot, lab = S.lab;
-export const APP = { versao: '1.0.0', installPrompt: null };
+export const APP = { versao: '1.1.0', installPrompt: null };
 
 const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } },
@@ -32,7 +33,7 @@ const PL = { hoje: 'Hoje', ontem: 'Ontem', '7d': 'Últimos 7 dias', '30d': 'Últ
 
 /* ======================= REGISTAR ======================= */
 let ctx, cur, lines = [], saving = false, busy = false, last = null, flash = -1, msg = { t: '', c: '' }, errF = '', tmp, draftKey = uid(), corr = null, lastDay = T();
-let talW = LS.get('rv-talao') === 80 ? 80 : 58;
+let rawbtLock = false;
 const HINT = 'Escreva o número (001 a 999)';
 const setMsg = (t, c = '') => { msg = { t, c }; };
 const newCur = () => { cur = { num: '', uni: '', f: 'num', edit: -1 }; };
@@ -67,7 +68,7 @@ function key(k) {
       if (cur.num.length === 3) toUni(); else setMsg(HINT);
     } else {
       if (cur.uni === '' && k === '0') { setMsg('As unidades começam em 1.', 'e'); errF = 'uni'; }
-      else if (cur.uni.length < 4) { cur.uni += k; setMsg(cur.edit >= 0 ? 'Toque em Atualizar.' : corr ? 'Toque em Adicionar.' : 'Toque em Adicionar, ou diretamente em Guardar venda.'); }
+      else if (Number.isSafeInteger(+(cur.uni + k))) { cur.uni += k; setMsg(cur.edit >= 0 ? 'Toque em Atualizar.' : corr ? 'Toque em Adicionar.' : 'Toque em Adicionar, ou diretamente em Guardar venda.'); }
     }
   } else if (k === 'del') {
     if (cur.f === 'uni') {
@@ -149,13 +150,13 @@ function drawReg() {
     const v = st.V.find(x => x.id === corr.id);
     $('#done').innerHTML = `<div class="corr"><span>A corrigir a venda ${v ? v.codigo : ''}</span><button data-act="corr-cancel">Cancelar</button></div>`;
   } else {
-    $('#done').innerHTML = lv ? `<div class="done"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19 7"/></svg><div><b>Venda ${lv.codigo} ${lv.versao > 1 ? 'corrigida' : 'guardada'}</b><span>${pl(lv.linhas.length, 'número', 'números')} · ${tot(lv)} unid. · ${esc(lab(ed(lv.edicaoId)))}</span></div><button data-act="talao" data-v="${lv.id}">Talão</button>${lv.estado === 'ativa' ? `<button data-act="anular" data-v="${lv.id}">Anular</button>` : ''}</div>` : '';
+    $('#done').innerHTML = lv ? `<div class="done"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19 7"/></svg><div><b>Venda ${lv.codigo} ${lv.versao > 1 ? 'corrigida' : 'guardada'}</b><span>${pl(lv.linhas.length, 'número', 'números')} · ${tot(lv)} unid. · ${esc(lab(ed(lv.edicaoId)))}</span></div>${lv.estado === 'ativa' ? `<button data-act="talao" data-v="${lv.id}">Talão</button><button data-act="anular" data-v="${lv.id}">Anular</button>` : ''}</div>` : '';
   }
   $('#lines').innerHTML = lines.length ? lines.map((l, i) => `<div class="ln${i === flash ? ' fl' : ''}${i === cur.edit ? ' ed' : ''}"><button class="lb" data-act="ln" data-v="${i}"><span class="n tn">${l.numero}</span><span class="x">×</span><span class="u tn">${l.unidades}</span><span class="hint">${i === cur.edit ? 'a alterar' : 'unid.'}</span></button><button class="rm" data-act="rm" data-v="${i}" aria-label="Remover ${l.numero}"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('') : `<p class="empty">Ainda sem números nesta venda.<br>Escreva o número e as unidades no teclado.</p>`;
   const fe = $('#lines .fl'); if (fe) fe.scrollIntoView({ block: 'nearest' }); flash = -1;
   const fn = $('#f-num'), fu = $('#f-uni');
   fn.className = 'fld' + (cur.f === 'num' ? ' on' : '') + (errF === 'num' ? ' err' : '');
-  fu.className = 'fld' + (cur.f === 'uni' ? ' on' : '') + (errF === 'uni' ? ' err' : '');
+  fu.className = 'fld' + (cur.f === 'uni' ? ' on' : '') + (errF === 'uni' ? ' err' : '') + (cur.uni.length > 6 ? ' lg' : '') + (cur.uni.length > 10 ? ' xl' : '');
   fn.querySelector('b').innerHTML = [0, 1, 2].map(i => cur.num[i] ?? '<i>_</i>').join('');
   fu.querySelector('b').innerHTML = cur.uni || (cur.edit >= 0 ? `<i>${lines[cur.edit].unidades}</i>` : '<i>0</i>');
   fn.querySelector('span').textContent = cur.edit >= 0 ? 'A alterar' : 'Número';
@@ -238,8 +239,8 @@ function vendaSheet(id) {
   return `<div class="vh"><h2>Venda ${v.codigo}</h2>${an ? '<em class="pill a">Anulada</em>' : '<em class="pill">Ativa</em>'}${v.versao > 1 ? `<em class="pill g">Versão ${v.versao}</em>` : ''}</div>
   <dl class="dl"><dt>Data da venda</dt><dd>${dmy(v.dataVenda)}</dd><dt>Sorteio</dt><dd>${esc(lab(e))}</dd><dt>Data do sorteio</dt><dd>${e ? dmy(e.dataSorteio) : '—'}${e && e.fechada ? ' · edição fechada' : ''}</dd><dt>Registada em</dt><dd>${dt(v.registadoEm)}</dd>${v.versao > 1 ? `<dt>Alterada em</dt><dd>${dt(v.alteradoEm)}</dd>` : ''}</dl>
   <table class="t"><thead><tr><th>Número</th><th class="r">Unidades</th></tr></thead><tbody>${v.linhas.map(l => `<tr><td class="nb">${l.numero}</td><td class="r">${l.unidades}</td></tr>`).join('')}<tr class="tt"><td>Total</td><td class="r">${tot(v)}</td></tr></tbody></table>
-  ${an ? '<p class="sub">Venda anulada: continua consultável, mas não conta nos totais.</p>' : ''}
-  <div class="row2"><button class="btn" data-act="talao" data-v="${id}">Ver talão</button>${an ? `<button class="btn p" data-act="reativar" data-v="${id}">Reativar</button>` : `<button class="btn" data-act="corrigir" data-v="${id}">Corrigir</button>`}</div>
+  ${an ? '<p class="sub">Venda anulada: continua consultável, mas não conta nos totais e não imprime talão.</p>' : ''}
+  ${an ? `<button class="btn p w" style="margin-bottom:14px" data-act="reativar" data-v="${id}">Reativar</button>` : `<div class="row2"><button class="btn" data-act="talao" data-v="${id}">Ver talão</button><button class="btn" data-act="corrigir" data-v="${id}">Corrigir</button></div>`}
   ${an ? '' : `<button class="btn a w" style="margin-top:0" data-act="anular" data-v="${id}">Anular venda</button>`}
   <h3>Registo de alterações</h3><ul class="log">${h.map(x => { const d = x.tipo === 'correcao' && x.antes && x.depois ? diffHtml(x.antes, x.depois) : []; return `<li><b>${TIPO[x.tipo] || esc(x.tipo)}</b> · ${dt(x.em)}${x.motivo ? ' · ' + esc(x.motivo) : ''}${d.length ? `<ul class="diff">${d.join('')}</ul>` : ''}</li>`; }).join('')}</ul>`;
 }
@@ -251,24 +252,16 @@ function confirmSheet(id, m) {
   <label class="lbl" for="c-mot">Motivo (opcional)</label><input class="in" id="c-mot" placeholder="${an ? 'Ex.: cliente desistiu' : 'Ex.: anulada por engano'}" autocomplete="off">
   <div class="row2"><button class="btn" data-act="back">Cancelar</button><button class="btn ${an ? 'a' : 'p'}" data-act="conf" data-v="${id}" data-m="${m}">${an ? 'Anular venda' : 'Reativar venda'}</button></div>`;
 }
-function talaoHtml(v, w) {
-  const e = ed(v.edicaoId), s = e && so(e.sorteioId);
-  return `<div class="rc w${w}">
-  <div class="c b">REGISTO DE VENDA</div><div class="c">Venda nº ${v.codigo}</div><hr>
-  <div>Sorteio: ${esc(s ? s.nome : '')}</div><div>Edição: ${esc(e ? e.designacao : '')}</div><div>Data sorteio: ${e ? dmy(e.dataSorteio) : ''}</div><div>Data venda: ${dmy(v.dataVenda)}</div><hr>
-  <div class="r b"><span>NÚMERO</span><span>UNID.</span></div>
-  ${v.linhas.map(l => `<div class="r bn"><span>${l.numero}</span><span>${l.unidades}</span></div>`).join('')}<hr>
-  <div class="r b"><span>TOTAL UNIDADES</span><span>${tot(v)}</span></div><hr>
-  <div class="c">Registado ${dt(v.registadoEm)}</div>${v.versao > 1 ? `<div class="c">Corrigido ${dt(v.alteradoEm)} (versão ${v.versao})</div>` : ''}${v.estado === 'anulada' ? '<div class="c b">*** VENDA ANULADA ***</div>' : ''}
-  </div>`;
-}
+// Talão de 58 mm: a pré-visualização mostra exatamente as linhas que saem no papel (ver talao.js).
 function talaoSheet(id) {
   const v = st.V.find(x => x.id === id);
+  if (!v) return '<p class="sub">Venda não encontrada.</p>';
+  if (!TL.podeImprimir(v)) return `<h2>Talão da venda ${v.codigo}</h2><p class="sub">Esta venda está anulada: não é possível imprimir o talão. Continua disponível no Histórico.</p><button class="btn w" data-act="back">Voltar</button>`;
   return `<h2>Talão da venda ${v.codigo}</h2>
-  <div class="seg"><button data-act="tw" data-v="58" class="${talW === 58 ? 'on' : ''}">58 mm</button><button data-act="tw" data-v="80" class="${talW === 80 ? 'on' : ''}">80 mm</button></div>
-  <div class="rcw">${talaoHtml(v, talW)}</div>
-  <button class="btn p w" data-act="print" data-v="${id}">Imprimir ou guardar PDF</button>
-  <p class="sub">Abre o menu de impressão do Android. Escolha a impressora térmica (precisa do serviço de impressão do fabricante ou de uma app como a RawBT) ou «Guardar como PDF».</p>`;
+  <div class="tlw">${TL.talaoHtml(v)}</div>
+  <button class="btn p w big" data-act="rawbt" data-v="${id}"${rawbtLock ? ' disabled' : ''}>${rawbtLock ? 'A enviar…' : 'Imprimir (RawBT)'}</button>
+  <button class="btn w" data-act="print" data-v="${id}">Imprimir ou guardar PDF</button>
+  <p class="sub">«Imprimir (RawBT)» envia o talão diretamente para a impressora térmica de 58 mm através da app RawBT. «Imprimir ou guardar PDF» abre o menu de impressão do Android.</p>`;
 }
 function numStats(eid) {
   const m = new Map();
@@ -615,8 +608,31 @@ function bind() {
       case 'c-ok': ctx = { data: tmp.data, sid: tmp.sid, eid: tmp.eid }; closeAll(); setMsg('Data e sorteio atualizados.', 'k'); drawReg(); break;
       case 'venda': openSheet(() => vendaSheet(v)); break;
       case 'talao': openSheet(() => talaoSheet(v)); break;
-      case 'tw': talW = +v; LS.set('rv-talao', talW); drawSheet(); break;
-      case 'print': { const x = st.V.find(y => y.id === v); $('#print').innerHTML = talaoHtml(x, talW); setTimeout(() => window.print(), 50); break; }
+      case 'rawbt': {
+        const x = st.V.find(y => y.id === v);
+        if (!TL.podeImprimir(x)) { toast('As vendas anuladas não imprimem talão.'); break; }
+        if (!/Android/i.test(navigator.userAgent)) { toast('A impressão pelo RawBT só funciona no telemóvel Android. Aqui, use «Imprimir ou guardar PDF».'); break; }
+        if (rawbtLock) break;
+        // Um envio por toque: o botão fica bloqueado 5 segundos (evita talões repetidos).
+        const btnTxt = on => document.querySelectorAll('[data-act="rawbt"]').forEach(b => { b.disabled = on; b.textContent = on ? 'A enviar…' : 'Imprimir (RawBT)'; });
+        rawbtLock = true; btnTxt(true);
+        setTimeout(() => { rawbtLock = false; btnTxt(false); }, 5000);
+        try { TL.imprimirRawBT(x); toast('Talão enviado para o RawBT.'); } catch (e) { toast(e.message); }
+        break;
+      }
+      case 'print': {
+        const x = st.V.find(y => y.id === v);
+        if (!TL.podeImprimir(x)) { toast('As vendas anuladas não imprimem talão.'); break; }
+        const pr = $('#print'); pr.innerHTML = TL.talaoHtml(x);
+        // Página com 58 mm de largura e a altura exata do talão (mede o talão fora do ecrã).
+        pr.style.cssText = 'display:block;position:absolute;left:-9999px;top:0;width:58mm';
+        const mm = Math.ceil(pr.getBoundingClientRect().height * 25.4 / 96) + 6;
+        pr.style.cssText = '';
+        let pg = document.getElementById('pg-talao');
+        if (!pg) { pg = document.createElement('style'); pg.id = 'pg-talao'; document.head.appendChild(pg); }
+        pg.textContent = `@page{size:58mm ${mm}mm;margin:0}`;
+        setTimeout(() => window.print(), 50); break;
+      }
       case 'anular': case 'reativar': openSheet(() => confirmSheet(v, a)); break;
       case 'conf': run(async () => { const an = t.dataset.m === 'anular', mot = $('#c-mot').value; const x = an ? await S.anularVenda(v, mot) : await S.reativarVenda(v, mot); if (an && last === v) last = null; back(); render(); toast(`Venda ${x.codigo} ${an ? 'anulada' : 'reativada'}.`); }); break;
       case 'num': openSheet(() => numSheet(v)); break;
