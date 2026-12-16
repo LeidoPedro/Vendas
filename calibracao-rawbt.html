@@ -29,6 +29,7 @@ li{margin:4px 0}
 button{appearance:none;border:0;border-radius:14px;font:inherit;font-weight:700;cursor:pointer}
 .big{display:block;width:100%;min-height:60px;margin-top:10px;background:var(--pri);color:#fff;font-size:18px;padding:12px}
 .big:active{filter:brightness(.9)}
+.big:disabled{opacity:.55;cursor:default}
 .ref{font:700 16px/1.55 "Courier New",ui-monospace,monospace;background:#fff;color:#111;border-radius:10px;padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}
 .ref small{display:block;font:12px system-ui,sans-serif;color:#666;letter-spacing:0}
 table{width:100%;border-collapse:collapse;font-size:14px}
@@ -51,8 +52,9 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:var(--bg
   </div>
 
   <div class="card">
-    <h2>Teste 1 · Ligação e largura</h2>
-    <p>Confirma que o RawBT recebe o pedido e que cabem 32 caracteres por linha no papel de 58 mm.</p>
+    <h2>Teste 1 · Tamanho e largura</h2>
+    <p>Imprime um talão de exemplo em letra normal (Fonte A), com o título em letra dupla, e duas linhas de comparação: uma em <b>Fonte A</b> (normal) e outra em <b>Fonte B</b> (pequena).</p>
+    <p>Cada impressão leva «Envio n.º» e a hora. Toque <b>uma só vez</b>: o botão fica bloqueado 5 segundos.</p>
     <button class="big" data-teste="1">Imprimir teste 1</button>
     <p class="stat" id="st1"></p>
   </div>
@@ -69,7 +71,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:var(--bg
   <div class="card">
     <h2>O que me deve dizer depois</h2>
     <ol>
-      <li>Se o teste 1 imprimiu e se a régua de 32 algarismos ficou <b>numa só linha</b>.</li>
+      <li>No teste 1: se a letra ficou de tamanho normal e se a régua da <b>Fonte A</b> (32 algarismos) ocupa a largura toda do papel, numa só linha. Compare com a linha da <b>Fonte B</b> (42 algarismos, mais pequena).</li>
+      <li>Se algum talão saiu repetido: os dois têm o <b>mesmo «Envio n.º» e a mesma hora</b>, ou números diferentes?</li>
       <li>No teste 2, o <b>número do bloco</b> em que todos os caracteres saíram iguais à referência. Se nenhum ficou perfeito, diga qual ficou mais perto e quais caracteres falharam.</li>
       <li>Se possível, uma fotografia do talão.</li>
     </ol>
@@ -94,13 +97,24 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:var(--bg
 <script>
 'use strict';
 // ---------- comandos ESC/POS ----------
-const ESC = 0x1b, FS = 0x1c;
+const ESC = 0x1b, FS = 0x1c, GS = 0x1d;
 const INIT = [ESC, 0x40];            // ESC @   reinicia a impressora
 const SEM_CHINES = [FS, 0x2e];       // FS .    desliga o modo de caracteres chineses (GB18030)
+const FONTE_A = [ESC, 0x21, 0x00];   // ESC ! 0 letra normal (Fonte A, 12x24 pontos: 32 colunas em 384 pontos)
+const FONTE_B = [ESC, 0x21, 0x01];   // ESC ! 1 letra pequena (Fonte B, 9x17 pontos: 42 colunas em 384 pontos)
+const TAM_NORMAL = [GS, 0x21, 0x00]; // GS ! 0  tamanho 1x1
+const TAM_DUPLO = [GS, 0x21, 0x11];  // GS ! 17 largura e altura a dobrar (16 colunas)
+const ESPACO_NORMAL = [ESC, 0x32];   // ESC 2   espaçamento entre linhas por defeito
 const ESQ = [ESC, 0x61, 0], CENTRO = [ESC, 0x61, 1];
 const NEG = [ESC, 0x45, 1], NORMAL = [ESC, 0x45, 0];
 const AVANCO = n => [ESC, 0x64, n];  // ESC d n avança n linhas
 const TABELA = n => [ESC, 0x74, n];  // ESC t n escolhe a tabela de caracteres
+// Início comum dos dois testes: reinicia, desliga o modo chinês, tabela base, letra normal, espaçamento normal.
+const INICIO = [...INIT, ...SEM_CHINES, ...TABELA(0), ...FONTE_A, ...TAM_NORMAL, ...ESPACO_NORMAL, ...ESQ];
+const LARG = 32; // colunas na Fonte A
+const TRACO = '-'.repeat(LARG);
+// Linha de 32 colunas: texto à esquerda, texto à direita.
+const lr = (e, d) => e + ' '.repeat(Math.max(1, LARG - e.length - d.length)) + d;
 
 // ---------- tabelas de caracteres (só os caracteres do teste) ----------
 const PT = '€ªºáàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ';
@@ -127,21 +141,36 @@ function codificar(texto, tabela) {
 }
 const asc = t => codificar(t, {});
 
-// ---------- teste 1: ligação e largura de 32 colunas ----------
-function teste1() {
+// ---------- teste 1: tamanho de letra e largura ----------
+// Colunas da tabela (32 no total): N.º 3 | UNIDADE termina na coluna 18 | VALOR termina na coluna 32.
+const linhaTabela = (a, b, c) => a.padEnd(3) + b.padStart(15) + c.padStart(14);
+const dataHoje = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`; };
+const horaAgora = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+function teste1(envio = 1, data = dataHoje(), hora = horaAgora()) {
   return [
-    ...INIT, ...SEM_CHINES, ...TABELA(0),
-    ...CENTRO, ...NEG, ...asc('TESTE 1 - LIGACAO RAWBT\n'), ...NORMAL,
-    ...asc('Registo de Vendas\n'), ...ESQ,
-    ...asc('--------------------------------\n'),
-    ...asc('Regua de 32 colunas:\n'),
+    ...INICIO,
+    // cabeçalho: título em letra dupla, centrado
+    ...CENTRO, ...NEG, ...TAM_DUPLO, ...asc('TESTE 1\n'), ...TAM_NORMAL, ...NORMAL,
+    ...asc('REGISTO DE VENDAS\n'),
+    ...asc(data + '\n'),
+    ...asc(`Envio n.o ${envio} - ${hora}\n`),
+    ...ESQ, ...asc(TRACO + '\n'),
+    // tabela em letra normal
+    ...NEG, ...asc(linhaTabela('N.o', 'UNIDADE', 'VALOR') + '\n'), ...NORMAL,
+    ...asc(linhaTabela('007', '3', '1,50 EUR') + '\n'),
+    ...asc(linhaTabela('999', '2', '1,00 EUR') + '\n'),
+    ...asc(TRACO + '\n'),
+    ...asc(lr('NUMEROS:', '2') + '\n'),
+    ...asc(lr('UNIDADES:', '5') + '\n'),
+    ...NEG, ...asc(lr('MONTANTE:', '2,50 EUR') + '\n'), ...NORMAL,
+    ...asc(TRACO + '\n'),
+    // comparação de letras na mesma folha
+    ...asc('Fonte A (normal), 32 colunas:\n'),
     ...asc('12345678901234567890123456789012\n'),
-    ...asc('--------------------------------\n'),
-    ...asc('N.o      UNIDADE           VALOR\n'),
-    ...asc('007            3          1,50 E\n'),
-    ...asc('999            2          1,00 E\n'),
-    ...asc('--------------------------------\n'),
-    ...CENTRO, ...asc('Se a regua ficou numa so linha,\na largura esta correta.\n'),
+    ...FONTE_B, ...asc('Fonte B (pequena), 42 colunas:\n'),
+    ...asc('123456789012345678901234567890123456789012\n'),
+    ...FONTE_A, ...asc(TRACO + '\n'),
+    ...CENTRO, ...asc('Fim do teste 1\n'),
     ...AVANCO(4)
   ];
 }
@@ -152,13 +181,15 @@ const CANDIDATAS = [
   [6, 'WPC1252 (alt.)', CP.WPC1252], [16, 'WPC1252', CP.WPC1252], [19, 'PC858', CP.PC858]
 ];
 const LINHAS_TESTE = ['€ ª º á à â ã é ê í ó ô õ ú ç', 'Á À Â Ã É Ê Í Ó Ô Õ Ú Ç', 'LOTARIA CLÁSSICA 5ª 2,50 €'];
-function teste2() {
-  const b = [...INIT, ...SEM_CHINES, ...TABELA(0), ...CENTRO, ...NEG, ...asc('TESTE 2 - CARACTERES\n'), ...NORMAL, ...ESQ,
-    ...asc('Compare com o texto do ecra.\n'), ...asc('--------------------------------\n')];
+function teste2(envio = 1, hora = horaAgora()) {
+  const b = [...INICIO, ...CENTRO, ...NEG, ...TAM_DUPLO, ...asc('TESTE 2\n'), ...TAM_NORMAL, ...NORMAL,
+    ...asc('CARACTERES\n'), ...asc(`Envio n.o ${envio} - ${hora}\n`), ...ESQ,
+    ...asc('Compare com o texto do ecra.\n'), ...asc(TRACO + '\n')];
   for (const [n, nome, tab] of CANDIDATAS) {
-    b.push(...TABELA(0), ...NEG, ...asc(`[${n}] ${nome}\n`), ...NORMAL, ...TABELA(n));
+    // Cada bloco: título na tabela base; depois escolhe a tabela n e volta a desligar o modo chinês.
+    b.push(...TABELA(0), ...NEG, ...asc(`[${n}] ${nome}\n`), ...NORMAL, ...TABELA(n), ...SEM_CHINES);
     for (const l of LINHAS_TESTE) b.push(...codificar(l + '\n', tab));
-    b.push(...TABELA(0), ...asc('--------------------------------\n'));
+    b.push(...TABELA(0), ...asc(TRACO + '\n'));
   }
   b.push(...CENTRO, ...asc('Fim do teste 2\n'), ...AVANCO(4));
   return b;
@@ -172,14 +203,23 @@ const hex = bytes => bytes.map(x => x.toString(16).padStart(2, '0')).join(' ');
 const android = /Android/i.test(navigator.userAgent);
 if (!android) document.getElementById('aviso').hidden = false;
 
+// Um único envio por toque: os botões ficam bloqueados 5 segundos. O contador só existe nesta página (não grava nada).
+let envios = 0, bloqueado = false;
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-teste]');
-  if (!t) return;
-  const n = t.dataset.teste;
-  const bytes = n === '1' ? teste1() : teste2();
+  if (!t || bloqueado) return;
+  bloqueado = true;
+  const botoes = document.querySelectorAll('[data-teste]');
+  botoes.forEach(b => { b.disabled = true; b.dataset.txt = b.textContent; });
+  t.textContent = 'A enviar…';
+  const n = t.dataset.teste, envio = ++envios, hora = horaAgora();
+  const bytes = n === '1' ? teste1(envio, dataHoje(), hora) : teste2(envio, hora);
   const url = urlRawBT(bytes);
-  document.getElementById('dbg').textContent = `Teste ${n}: ${bytes.length} bytes\n\n${hex(bytes)}\n\nURL (${url.length} caracteres):\n${url}`;
-  document.getElementById('st' + n).textContent = android ? 'Pedido enviado ao RawBT. Se nada acontecer, veja o passo «Se não imprimir» nas instruções.' : 'Só funciona no Android: os bytes estão em «Detalhes técnicos».';
+  document.getElementById('dbg').textContent = `Teste ${n}, envio n.º ${envio} (${hora}): ${bytes.length} bytes\n\n${hex(bytes)}\n\nURL (${url.length} caracteres):\n${url}`;
+  document.getElementById('st' + n).textContent = android
+    ? `Envio n.º ${envio} às ${hora} enviado ao RawBT. Aguarde a impressão; não toque outra vez.`
+    : 'Só funciona no Android: os bytes estão em «Detalhes técnicos».';
+  setTimeout(() => { botoes.forEach(b => { b.disabled = false; b.textContent = b.dataset.txt; }); bloqueado = false; }, 5000);
   if (android) location.href = url;
 });
 
