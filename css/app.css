@@ -194,15 +194,16 @@ summary{min-height:46px;display:flex;align-items:center;font-weight:700;color:va
 .nst{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .edbox{background:var(--wrns);border-radius:14px;padding:10px 12px;margin:10px 0;font-size:15px}
 .edbox b{font-size:20px}
-.rcw{overflow-x:auto;padding:12px 0}
-.rc{margin:0 auto;background:#fff;color:#111;font:13px/1.4 'Courier New',ui-monospace,monospace;padding:14px 12px 18px;box-shadow:0 2px 12px rgba(0,0,0,.18)}
-.rc.w58{width:230px}
-.rc.w80{width:310px}
-.rc .c{text-align:center}
-.rc .r{display:flex;justify-content:space-between;gap:8px}
-.rc .b{font-weight:700}
-.rc .bn{font-size:18px;font-weight:700}
-.rc hr{border:0;border-top:1px dashed #111;margin:8px 0}
+/* Talão de 58 mm: 32 colunas de letra de largura fixa, como no papel */
+.tlw{padding:12px 0 4px;overflow-x:auto}
+.tl{width:max-content;margin:0 auto;background:#fff;color:#111;font:min(14px,calc((100vw - 76px) / 19.6))/1.35 'Courier New',ui-monospace,monospace;padding:14px 12px 18px;box-shadow:0 2px 12px rgba(0,0,0,.18);white-space:pre}
+.tl div{width:32ch;min-height:1.35em}
+.tl .c{text-align:center}
+.tl .b{font-weight:700}
+.tl .d{font-size:2em;width:16ch;line-height:1.15}
+.btn.big{min-height:58px;font-size:18px}
+.fld.lg b{font-size:22px;letter-spacing:.02em}
+.fld.xl b{font-size:16px;letter-spacing:0}
 .er{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
 .er b{display:block}
 .er small{display:block;font-size:13px;color:var(--mute)}
@@ -260,14 +261,13 @@ summary{min-height:46px;display:flex;align-items:center;font-weight:700;color:va
 .ev .ax{color:var(--mute);opacity:1}
 .note{font-size:14px;color:var(--mute);background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
 #print{display:none}
+/* PDF / menu de impressão: papel de 58 mm com 48 mm úteis (32 colunas de 1,5 mm). A altura da página é calculada ao imprimir. */
+#print .tl{width:48mm;margin:0 auto;padding:3mm 0;box-shadow:none;background:#fff;color:#000;font:2.5mm/1.35 'Courier New',ui-monospace,monospace}
+#print .tl div{width:auto}
+#print .tl .d{width:auto}
 @media print{
  html,body{height:auto;overflow:visible;background:#fff}
  #app,.boot,.upd{display:none!important}
- #print{display:block;color:#000;font:10pt/1.35 'Courier New',monospace}
- #print .rc{box-shadow:none;margin:0;padding:2mm 0;font:inherit;color:#000}
- #print .rc.w58{width:48mm}
- #print .rc.w80{width:72mm}
- #print .bn{font-size:13pt}
- @page{margin:0}
+ #print{display:block}
 }
 .seg.s3{grid-template-columns:repeat(3,minmax(0,1fr))}
