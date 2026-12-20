@@ -79,6 +79,7 @@ A aplicação imprime talões em papel térmico de **58 mm** na impressora **Go 
 
 **O talão mostra:**
 - o nome do sorteio da venda;
+- o **número do talão** (TALÃO N.º 1, 2, 3…), dado ao guardar a venda. A numeração é própria de cada sorteio (tipo + data) e começa em 1. O número nunca muda: uma reimpressão ou uma correção mantém-no, e o número de uma venda anulada não volta a ser usado;
 - a **DATA DO SORTEIO** associada à venda (DD-MM-AAAA);
 - a **DATA DE REGISTO** e a hora do registo original da venda (DD-MM-AAAA e HH:MM). Um talão reimpresso mais tarde mantém sempre as datas e a hora originais;
 - os números, as unidades e o valor de cada número;
@@ -87,6 +88,10 @@ A aplicação imprime talões em papel térmico de **58 mm** na impressora **Go 
 O valor é calculado ao imprimir, a **0,50 € por unidade** em todas as lotarias. Os valores não são guardados nos dados da aplicação nem aparecem no CSV ou nas estatísticas.
 
 **Vendas anuladas** não imprimem talão. Continuam no Histórico, com todas as funções de consulta e a possibilidade de reativar.
+
+**Correções:** numa correção podem mudar-se os números, as unidades e a data da venda, mas não o sorteio (tipo ou data). Para mudar o sorteio, anule a venda e registe uma nova no sorteio correto (recebe o número de talão seguinte desse sorteio).
+
+**Consulta de vendas por sorteio** (em **Mais**, só para controlo interno, não aparece nos talões): para o sorteio escolhido, mostra quantos números foram vendidos com 1 unidade, com 2 unidades e com 3 ou mais, as unidades e o valor de cada grupo, e os totais. O mesmo número em vários talões do mesmo sorteio soma as unidades e conta uma só vez. Contam apenas as vendas válidas, com as correções feitas.
 
 **Alternativa:** **Imprimir ou guardar PDF** abre o menu de impressão do Android (por exemplo, para **Guardar como PDF**).
 
@@ -99,7 +104,7 @@ O valor é calculado ao imprimir, a **0,50 € por unidade** em todas as lotaria
 
 ## 7. Publicar uma versão nova (só se o código for alterado)
 
-1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.2.0` para `rv-1.2.1`). Em `js/ui.js`, mude `versao: '1.2.0'` para o mesmo número.
+1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.3.0` para `rv-1.3.1`). Em `js/ui.js`, mude `versao: '1.3.0'` para o mesmo número.
 2. Envie os ficheiros alterados para o repositório (**Add file → Upload files**, por cima dos antigos).
 3. No telemóvel aparece «Há uma versão nova da aplicação». Toque em **Atualizar**. **Os dados não são afetados.**
 
