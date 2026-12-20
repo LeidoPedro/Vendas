@@ -1,6 +1,6 @@
 // Cópias de segurança (JSON completo), recuperação e exportação CSV.
 import * as db from './db.js';
-import { st, reload, setMeta, so, ed, tot } from './store.js';
+import { st, reload, setMeta, so, ed, tot, normalizarTaloes } from './store.js';
 import { iso, pad, dmy, dt, validNum, validUni, validDate, uid } from './util.js';
 
 export const FORMATO = 'registo-vendas-backup';
@@ -60,6 +60,7 @@ export function validar(obj) {
   for (const s of d.sorteios) { uniq(s.id, 'sorteios'); sIds.add(s.id); if (typeof s.nome !== 'string' || !s.nome.trim()) fail('Há um sorteio sem nome.'); }
   for (const e of d.edicoes) {
     uniq(e.id, 'edicoes'); eIds.add(e.id);
+    if (e.ultimoTalao !== undefined && !(Number.isSafeInteger(e.ultimoTalao) && e.ultimoTalao >= 0)) fail('Há um sorteio com um número de talão inválido.');
     if (!sIds.has(e.sorteioId)) fail(`A edição ${e.designacao ?? e.id} refere um sorteio que não existe.`);
     if (typeof e.designacao !== 'string' || !e.designacao.trim()) fail('Há uma edição sem designação.');
     if (!validDate(e.dataSorteio)) fail(`A edição ${e.designacao} tem uma data inválida.`);
@@ -72,6 +73,7 @@ export function validar(obj) {
     if (!validDate(v.dataVenda)) fail(`A venda ${v.codigo} tem uma data inválida.`);
     if (!eIds.has(v.edicaoId)) fail(`A venda ${v.codigo} refere uma edição que não existe.`);
     if (!['ativa', 'anulada'].includes(v.estado)) fail(`A venda ${v.codigo} tem um estado inválido.`);
+    if (v.talao !== undefined && !(Number.isSafeInteger(v.talao) && v.talao > 0)) fail(`A venda ${v.codigo} tem um número de talão inválido.`);
     if (typeof v.registadoEm !== 'number') fail(`A venda ${v.codigo} não tem data de registo.`);
     if (!Array.isArray(v.linhas) || !v.linhas.length) fail(`A venda ${v.codigo} não tem números.`);
     else {
@@ -95,7 +97,7 @@ export function validar(obj) {
 // modo 'juntar': acrescenta o que falta; quando o mesmo registo existe nos dois lados, fica a versão mais recente.
 // modo 'substituir': apaga os dados atuais e grava os da cópia (a interface faz antes uma cópia de segurança automática).
 export async function importar(d, modo) {
-  const r = { novos: 0, atualizados: 0, iguais: 0, recodificadas: 0, renomeados: 0 };
+  const r = { novos: 0, atualizados: 0, iguais: 0, recodificadas: 0, renomeados: 0, renumerados: 0 };
   const newer = (inc, loc) => (inc.versao || 1) > (loc.versao || 1) || ((inc.versao || 1) === (loc.versao || 1) && (inc.alteradoEm || 0) > (loc.alteradoEm || 0));
   await db.run(db.STORES, 'readwrite', async s => {
     if (modo === 'substituir') {
@@ -117,8 +119,11 @@ export async function importar(d, modo) {
     // edições
     for (const x of d.edicoes) {
       const loc = await db.req(s.edicoes.get(x.id));
+      // O último número de talão dado nunca diminui: fica sempre o maior dos dois lados.
+      const ult = Math.max(x.ultimoTalao || 0, (loc && loc.ultimoTalao) || 0);
       if (!loc) { await db.req(s.edicoes.add(x)); r.novos++; }
-      else if (newer(x, loc)) { await db.req(s.edicoes.put(x)); r.atualizados++; } else r.iguais++;
+      else if (newer(x, loc)) { await db.req(s.edicoes.put(ult ? { ...x, ultimoTalao: ult } : x)); r.atualizados++; }
+      else { if (ult > (loc.ultimoTalao || 0)) await db.req(s.edicoes.put({ ...loc, ultimoTalao: ult })); r.iguais++; }
     }
     // vendas
     const mc = await db.req(s.meta.get('contador'));
@@ -128,7 +133,8 @@ export async function importar(d, modo) {
     for (const x of d.vendas) {
       const loc = await db.req(s.vendas.get(x.id));
       if (loc) {
-        if (newer(x, loc)) { await db.req(s.vendas.put({ ...x, codigo: loc.codigo, chave: loc.chave ?? x.chave })); r.atualizados++; } else r.iguais++;
+        // A venda que já existe neste telemóvel mantém o seu número de talão (o que já foi impresso).
+        if (newer(x, loc)) { const nv = { ...x, codigo: loc.codigo, chave: loc.chave ?? x.chave }; const t = loc.talao ?? x.talao; if (t !== undefined) nv.talao = t; else delete nv.talao; await db.req(s.vendas.put(nv)); r.atualizados++; } else r.iguais++;
         continue;
       }
       const inc = { ...x };
@@ -147,6 +153,8 @@ export async function importar(d, modo) {
     }
     for (const a of extraAlt) await db.req(s.alteracoes.add(a));
     await db.req(s.meta.put({ chave: 'contador', valor: cont }));
+    // Números de talão: dá número às vendas que não o têm (cópias antigas) e resolve números repetidos no mesmo sorteio.
+    r.renumerados = (await normalizarTaloes(s)).renumerados;
   });
   await reload();
   return r;
@@ -163,12 +171,12 @@ export async function lerFicheiro(file) {
 /* ---------- CSV ---------- */
 const q = v => { const s = String(v ?? ''); return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export function csv() {
-  const head = ['Venda', 'Data da venda', 'Registada em', 'Sorteio', 'Data do sorteio', 'Número', 'Unidades', 'Total da venda', 'Estado', 'Versão'];
+  const head = ['Venda', 'Data da venda', 'Registada em', 'Sorteio', 'Data do sorteio', 'N.º do talão', 'Número', 'Unidades', 'Total da venda', 'Estado', 'Versão'];
   const rows = [head];
   const vs = st.V.slice().sort((a, b) => a.dataVenda.localeCompare(b.dataVenda) || a.registadoEm - b.registadoEm);
   for (const v of vs) {
     const e = ed(v.edicaoId), s = e && so(e.sorteioId);
-    for (const l of v.linhas) rows.push([v.codigo, dmy(v.dataVenda), dt(v.registadoEm), s ? s.nome : '', e ? dmy(e.dataSorteio) : '', l.numero, l.unidades, tot(v), v.estado === 'ativa' ? 'Ativa' : 'Anulada', v.versao || 1]);
+    for (const l of v.linhas) rows.push([v.codigo, dmy(v.dataVenda), dt(v.registadoEm), s ? s.nome : '', e ? dmy(e.dataSorteio) : '', v.talao ?? '', l.numero, l.unidades, tot(v), v.estado === 'ativa' ? 'Ativa' : 'Anulada', v.versao || 1]);
   }
   const body = rows.map(r => r.map(q).join(';')).join('\r\n') + '\r\n';
   return { nome: `registo-vendas-${stamp()}.csv`, blob: new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' }) };

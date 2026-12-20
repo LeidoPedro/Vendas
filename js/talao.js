@@ -33,6 +33,8 @@ export function linhasTalao(v) {
   const e = ed(v.edicaoId), s = e && so(e.sorteioId);
   const L = [];
   for (const p of partir(s ? s.nome : '', COLUNAS_DUPLA)) L.push({ t: p, c: 1, b: 1, d: 1 });
+  // Número do talão dentro do sorteio (tipo + data): gravado na venda ao guardá-la, igual em todas as reimpressões.
+  if (v.talao) L.push({ t: 'TALÃO N.º ' + v.talao, c: 1 });
   L.push({ t: '' });
   // Data do sorteio associada à venda (tipo + data escolhidos no registo ou na última correção).
   L.push({ t: 'DATA DO SORTEIO', c: 1 });

@@ -22,6 +22,8 @@ export async function load() {
     });
     await reload();
   }
+  const t = await db.run(['edicoes', 'vendas', 'alteracoes'], 'readwrite', s => normalizarTaloes(s));
+  if (t.alterados) await reload();
 }
 export async function reload() {
   const [S, E, V, A, M] = await Promise.all(db.STORES.map(db.getAll));
@@ -90,11 +92,59 @@ async function registoSorteio(s, sorteioId, dataSorteio, now, novos) {
   return e;
 }
 
+/* ---------- número do talão ---------- */
+// Cada venda tem um número de talão (1, 2, 3…) único dentro do seu sorteio (tipo + data), mesmo que existam vários
+// registos internos antigos com o mesmo tipo e data. É dado ao guardar a venda, na mesma transação, e nunca é
+// reutilizado: o registo do sorteio guarda o último número dado (ultimoTalao) e conta-se também o maior número já usado.
+const okTalao = x => Number.isSafeInteger(x) && x > 0;
+async function registosDoSorteio(s, sorteioId, dataSorteio) {
+  return (await db.req(s.edicoes.index('sorteioId').getAll(sorteioId))).filter(e => e.dataSorteio === dataSorteio);
+}
+async function proximoTalao(s, sorteioId, dataSorteio) {
+  const regs = await registosDoSorteio(s, sorteioId, dataSorteio);
+  let max = 0;
+  for (const e of regs) {
+    if (okTalao(e.ultimoTalao)) max = Math.max(max, e.ultimoTalao);
+    for (const v of await db.req(s.vendas.index('edicaoId').getAll(e.id))) if (okTalao(v.talao)) max = Math.max(max, v.talao);
+  }
+  const n = max + 1, regsAtualizados = [];
+  for (const e of regs) { const ne = { ...e, ultimoTalao: n }; await db.req(s.edicoes.put(ne)); regsAtualizados.push(ne); }
+  return { n, regsAtualizados };
+}
+// Dá número às vendas que não o têm (por ordem de registo) e resolve números repetidos no mesmo sorteio
+// (possíveis só ao juntar cópias de segurança): a venda registada primeiro mantém o número; a outra recebe o
+// próximo número livre e a mudança fica no registo de alterações. Corre dentro da transação de quem a chama.
+export async function normalizarTaloes(s) {
+  const E = await db.req(s.edicoes.getAll()), V = await db.req(s.vendas.getAll());
+  const porId = new Map(E.map(e => [e.id, e])), grupos = new Map(), k = e => e.sorteioId + '|' + e.dataSorteio;
+  for (const e of E) { if (!grupos.has(k(e))) grupos.set(k(e), { regs: [], vendas: [] }); grupos.get(k(e)).regs.push(e); }
+  for (const v of V) { const e = porId.get(v.edicaoId); if (e) grupos.get(k(e)).vendas.push(v); }
+  const now = Date.now(), r = { numerados: 0, renumerados: 0, alterados: 0 };
+  for (const g of grupos.values()) {
+    let max = Math.max(0, ...g.regs.map(e => okTalao(e.ultimoTalao) ? e.ultimoTalao : 0));
+    const usados = new Set(), semNumero = [];
+    for (const v of g.vendas.slice().sort((a, b) => a.registadoEm - b.registadoEm || String(a.codigo).localeCompare(String(b.codigo)))) {
+      if (okTalao(v.talao) && !usados.has(v.talao)) { usados.add(v.talao); max = Math.max(max, v.talao); } else semNumero.push(v);
+    }
+    for (const v of semNumero) {
+      const antigo = v.talao; v.talao = ++max;
+      await db.req(s.vendas.put(v)); r.alterados++;
+      if (okTalao(antigo)) {
+        r.renumerados++;
+        await db.req(s.alteracoes.add({ id: uid(), vendaId: v.id, tipo: 'talao', em: now, motivo: `O talão n.º ${antigo} já existia neste sorteio; a venda passou a ter o talão n.º ${v.talao}.`, antes: null, depois: null }));
+      } else r.numerados++;
+    }
+    for (const e of g.regs) if ((e.ultimoTalao || 0) < max) { e.ultimoTalao = max; await db.req(s.edicoes.put(e)); r.alterados++; }
+  }
+  return r;
+}
+
 /* ---------- vendas ---------- */
 export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, chave }) {
   checkVenda(dataVenda, sorteioId, dataSorteio);
   const L = cleanLinhas(linhas);
   const now = Date.now(), novos = [];
+  let regsAtualizados = [];
   const res = await db.run(['vendas', 'alteracoes', 'meta', 'edicoes'], 'readwrite', async s => {
     // Proteção contra duplicação: a mesma chave de rascunho nunca cria duas vendas.
     if (chave) {
@@ -105,7 +155,8 @@ export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, ch
     let n = (m ? m.valor : 0) + 1;
     while (await db.req(s.vendas.index('codigo').getKey(cod(n)))) n++;
     const edicaoId = (await registoSorteio(s, sorteioId, dataSorteio, now, novos)).id;
-    const venda = { id: uid(), codigo: cod(n), dataVenda, edicaoId, linhas: L, estado: 'ativa', registadoEm: now, alteradoEm: now, versao: 1 };
+    const t = await proximoTalao(s, sorteioId, dataSorteio); regsAtualizados = t.regsAtualizados;
+    const venda = { id: uid(), codigo: cod(n), talao: t.n, dataVenda, edicaoId, linhas: L, estado: 'ativa', registadoEm: now, alteradoEm: now, versao: 1 };
     if (chave) venda.chave = chave;
     await db.req(s.vendas.add(venda));
     const alt = { id: uid(), vendaId: venda.id, tipo: 'criacao', em: now, motivo: '', antes: null, depois: snap(venda) };
@@ -113,7 +164,11 @@ export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, ch
     await db.req(s.meta.put({ chave: 'contador', valor: n }));
     return { venda, alt, n };
   });
-  if (!res.repetida) { st.E.push(...novos); st.V.push(res.venda); st.A.push(res.alt); st.meta.contador = res.n; changed(); }
+  if (!res.repetida) {
+    st.E.push(...novos);
+    for (const e of regsAtualizados) { const i = st.E.findIndex(x => x.id === e.id); if (i >= 0) st.E[i] = e; else st.E.push(e); }
+    st.V.push(res.venda); st.A.push(res.alt); st.meta.contador = res.n; changed();
+  }
   return res.venda;
 }
 
@@ -134,16 +189,17 @@ async function mudarVenda(id, fn, tipo, motivo) {
   st.E.push(...novos); st.A.push(res.alt); changed();
   return res.nv;
 }
+export const MSG_SORTEIO = 'Não é possível mudar o sorteio de uma venda registada. Anule esta venda e registe uma nova no sorteio correto.';
 export function corrigirVenda(id, { dataVenda, sorteioId, dataSorteio, linhas }, motivo) {
   checkVenda(dataVenda, sorteioId, dataSorteio);
   const L = cleanLinhas(linhas);
   return mudarVenda(id, async (v, s, now, novos) => {
     if (v.estado !== 'ativa') throw new Error('Só é possível corrigir vendas ativas. Reative a venda primeiro.');
     const antes = JSON.stringify([v.dataVenda, v.edicaoId, v.linhas]);
-    // Se o tipo e a data do sorteio não mudaram, a venda mantém o mesmo registo.
+    // O sorteio (tipo + data) de uma venda registada não muda: o número do talão pertence a esse sorteio.
     const atual = await db.req(s.edicoes.get(v.edicaoId));
-    const edicaoId = atual && atual.sorteioId === sorteioId && atual.dataSorteio === dataSorteio ? atual.id : (await registoSorteio(s, sorteioId, dataSorteio, now, novos)).id;
-    v.dataVenda = dataVenda; v.edicaoId = edicaoId; v.linhas = L;
+    if (!atual || atual.sorteioId !== sorteioId || atual.dataSorteio !== dataSorteio) throw new Error(MSG_SORTEIO);
+    v.dataVenda = dataVenda; v.linhas = L;
     if (antes === JSON.stringify([v.dataVenda, v.edicaoId, v.linhas])) throw new Error('Não há alterações para guardar.');
     return v;
   }, 'correcao', motivo);

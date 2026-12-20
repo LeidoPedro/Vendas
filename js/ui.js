@@ -1,10 +1,10 @@
 // Interface: ecrãs, folhas (sheets) e eventos. Mantém os fluxos aprovados no protótipo.
-import { $, esc, pad, iso, pd, add, today as T, daysBetween, MO, dm, dmy, wdS, longD, dt, tm, nf, pl, uid, validNum, validDate } from './util.js';
+import { $, esc, pad, iso, pd, add, today as T, daysBetween, MO, dm, dmy, wdS, longD, dt, tm, nf, pl, uid, validNum, validDate, fmtInt, fmtEur } from './util.js';
 import * as S from './store.js';
 import * as B from './backup.js';
 import * as TL from './talao.js';
 const st = S.st, ed = S.ed, so = S.so, tot = S.tot, lab = S.lab;
-export const APP = { versao: '1.2.0', installPrompt: null };
+export const APP = { versao: '1.3.0', installPrompt: null };
 
 const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } },
@@ -15,7 +15,7 @@ const sumU = vs => vs.reduce((s, v) => s + tot(v), 0);
 const inS = (v, sid) => !sid || S.sid(v) === sid;
 const sOpt = sel => S.allS().map(s => `<option value="${s.id}"${sel === s.id ? ' selected' : ''}>${esc(s.nome)}${s.ativo ? '' : ' (desativado)'}</option>`).join('');
 const ALLN = Array.from({ length: 999 }, (_, i) => String(i + 1).padStart(3, '0'));
-const TIPO = { criacao: 'Registada', correcao: 'Corrigida', anulacao: 'Anulada', reativacao: 'Reativada', codigo: 'Código alterado' };
+const TIPO = { criacao: 'Registada', correcao: 'Corrigida', anulacao: 'Anulada', reativacao: 'Reativada', codigo: 'Código alterado', talao: 'Número do talão alterado' };
 function range(p, a, b) {
   const t = T();
   if (p === 'hoje') return [t, t];
@@ -185,6 +185,13 @@ function drawSheet() {
   app.classList.add('so'); sh.scrollTop = 0;
 }
 function ctxSheet() {
+  if (corr) return `<h2>Data e sorteio da venda</h2>
+  <label class="lbl" for="c-date">Data da venda</label>
+  <div class="row"><input class="in" type="date" id="c-date" value="${tmp.data}"><button class="chip${tmp.data === T() ? ' on' : ''}" data-act="c-today">Hoje</button></div>
+  <div class="lbl">Sorteio</div>
+  <div class="edbox"><b>${esc(S.labK(tmp.sid + '|' + tmp.ds))}</b></div>
+  <p class="sub">Numa correção não é possível mudar o sorteio (tipo ou data). Para isso, anule esta venda e registe uma nova no sorteio correto.</p>
+  <button class="btn p w big" data-act="c-ok">Usar nesta venda</button>`;
   const s0 = so(tmp.sid), chips = S.actS(); if (s0 && !s0.ativo) chips.push(s0);
   const sug = S.sugestoesData(tmp.sid, tmp.data).filter(d => d !== tmp.ds);
   return `<h2>Data e sorteio da venda</h2>
@@ -236,7 +243,7 @@ function vendaSheet(id) {
   const e = ed(v.edicaoId), an = v.estado === 'anulada';
   const h = st.A.filter(x => x.vendaId === id).sort((a, b) => a.em - b.em);
   return `<div class="vh"><h2>Venda ${v.codigo}</h2>${an ? '<em class="pill a">Anulada</em>' : '<em class="pill">Ativa</em>'}${v.versao > 1 ? `<em class="pill g">Versão ${v.versao}</em>` : ''}</div>
-  <dl class="dl"><dt>Data da venda</dt><dd>${dmy(v.dataVenda)}</dd><dt>Sorteio</dt><dd>${esc(so(e?.sorteioId)?.nome ?? '—')}</dd><dt>Data do sorteio</dt><dd>${e ? dmy(e.dataSorteio) : '—'}</dd><dt>Registada em</dt><dd>${dt(v.registadoEm)}</dd>${v.versao > 1 ? `<dt>Alterada em</dt><dd>${dt(v.alteradoEm)}</dd>` : ''}</dl>
+  <dl class="dl"><dt>Data da venda</dt><dd>${dmy(v.dataVenda)}</dd><dt>Sorteio</dt><dd>${esc(so(e?.sorteioId)?.nome ?? '—')}</dd><dt>Data do sorteio</dt><dd>${e ? dmy(e.dataSorteio) : '—'}</dd><dt>Talão n.º</dt><dd>${v.talao ?? '—'}</dd><dt>Registada em</dt><dd>${dt(v.registadoEm)}</dd>${v.versao > 1 ? `<dt>Alterada em</dt><dd>${dt(v.alteradoEm)}</dd>` : ''}</dl>
   <table class="t"><thead><tr><th>Número</th><th class="r">Unidades</th></tr></thead><tbody>${v.linhas.map(l => `<tr><td class="nb">${l.numero}</td><td class="r">${l.unidades}</td></tr>`).join('')}<tr class="tt"><td>Total</td><td class="r">${tot(v)}</td></tr></tbody></table>
   ${an ? '<p class="sub">Venda anulada: continua consultável, mas não conta nos totais e não imprime talão.</p>' : ''}
   ${an ? `<button class="btn p w" style="margin-bottom:14px" data-act="reativar" data-v="${id}">Reativar</button>` : `<div class="row2"><button class="btn" data-act="talao" data-v="${id}">Ver talão</button><button class="btn" data-act="corrigir" data-v="${id}">Corrigir</button></div>`}
@@ -255,8 +262,8 @@ function confirmSheet(id, m) {
 function talaoSheet(id) {
   const v = st.V.find(x => x.id === id);
   if (!v) return '<p class="sub">Venda não encontrada.</p>';
-  if (!TL.podeImprimir(v)) return `<h2>Talão da venda ${v.codigo}</h2><p class="sub">Esta venda está anulada: não é possível imprimir o talão. Continua disponível no Histórico.</p><button class="btn w" data-act="back">Voltar</button>`;
-  return `<h2>Talão da venda ${v.codigo}</h2>
+  if (!TL.podeImprimir(v)) return `<h2>Talão n.º ${v.talao ?? '—'} · venda ${v.codigo}</h2><p class="sub">Esta venda está anulada: não é possível imprimir o talão. Continua disponível no Histórico.</p><button class="btn w" data-act="back">Voltar</button>`;
+  return `<h2>Talão n.º ${v.talao ?? '—'} · venda ${v.codigo}</h2>
   <div class="tlw">${TL.talaoHtml(v)}</div>
   <button class="btn p w big" data-act="rawbt" data-v="${id}"${rawbtLock ? ' disabled' : ''}>${rawbtLock ? 'A enviar…' : 'Imprimir (RawBT)'}</button>
   <button class="btn w" data-act="print" data-v="${id}">Imprimir ou guardar PDF</button>
@@ -435,6 +442,7 @@ function drawMais() {
   $('#v-mais').innerHTML = `<div class="hd"><h1>Mais</h1></div>
   <div class="bs-card ${bi.c}"><b>${bi.t}</b><p>${bi.p}</p><button class="btn w" data-act="go" data-v="copias">Fazer cópia de segurança</button></div>
   <button class="menu" data-act="go" data-v="estatisticas"><span>Estatísticas<small>Rankings, evolução e comparação de períodos e sorteios</small></span><span class="chev">›</span></button>
+  <button class="menu" data-act="go" data-v="consulta"><span>Consulta de vendas por sorteio<small>Números, unidades e valores de cada sorteio (controlo interno)</small></span><span class="chev">›</span></button>
   <button class="menu" data-act="go" data-v="copias"><span>Cópias de segurança e exportação<small>Guardar, recuperar e exportar para CSV</small></span><span class="chev">›</span></button>
   <h2>Tipos de sorteio</h2><p class="sub">Cada venda fica associada a um tipo de sorteio e à data do sorteio, escolhidos no registo. Um tipo desativado deixa de aparecer no registo, mas o histórico mantém-se.</p>
   <button class="btn w" data-act="s-new" data-v="mais" style="margin:0 0 12px">+ Criar novo tipo de sorteio</button>
@@ -498,6 +506,7 @@ function depoisDeImportar(r) {
   if (r.iguais) partes.push(`${nf(r.iguais)} já ${r.iguais === 1 ? 'existia' : 'existiam'}`);
   if (r.recodificadas) partes.push(pl(r.recodificadas, 'venda com novo código (ver o registo de alterações)', 'vendas com novo código (ver o registo de alterações)'));
   if (r.renomeados) partes.push(pl(r.renomeados, 'sorteio renomeado', 'sorteios renomeados'));
+  if (r.renumerados) partes.push(pl(r.renumerados, 'talão com número repetido renumerado (ver o registo de alterações)', 'talões com número repetido renumerados (ver o registo de alterações)'));
   render(); toast('Cópia recuperada: ' + partes.join(', ') + '.');
 }
 
@@ -545,15 +554,45 @@ function drawEst() {
   <h2>Números menos vendidos</h2>${low.length ? low.map(rowN).join('') + `<p class="sub">Só entram números com pelo menos uma venda no período. ${pl(999 - nums.size, 'número não teve', 'números não tiveram')} vendas.</p>` : '<p class="sub">Sem vendas neste período.</p>'}`;
 }
 
+/* ======================= CONSULTA POR SORTEIO ======================= */
+// Só para controlo interno (não aparece nos talões). Contam as vendas ativas, com as linhas atuais (já corrigidas).
+// O mesmo número em vários talões do mesmo sorteio soma as unidades e conta como um único número.
+let co = { k: '' };
+export function consultaSorteio(k) {
+  const vs = st.V.filter(v => S.kV(v) === k), ativas = vs.filter(v => v.estado === 'ativa');
+  const m = new Map();
+  for (const v of ativas) for (const l of v.linhas) m.set(l.numero, (m.get(l.numero) || 0n) + BigInt(l.unidades));
+  const cats = [['Com 1 unidade', u => u === 1n], ['Com 2 unidades', u => u === 2n], ['Com 3 ou mais unidades', u => u >= 3n]].map(([t, fn]) => {
+    let n = 0, u = 0n; m.forEach(x => { if (fn(x)) { n++; u += x; } });
+    return { t, n, u, c: u * TL.PRECO_CENTIMOS };
+  });
+  const u = [...m.values()].reduce((a, b) => a + b, 0n);
+  return { cats, total: { n: m.size, u, c: u * TL.PRECO_CENTIMOS }, vendas: ativas.length, anuladas: vs.length - ativas.length };
+}
+function drawCons() {
+  const ks = S.chavesSorteio(), kc = ctx.sid + '|' + ctx.ds;
+  if (!ks.includes(co.k)) co.k = ks.includes(kc) ? kc : ks[0] || '';
+  const top = `<div class="bar-top"><button class="lnk" data-act="go" data-v="mais">‹ Mais</button></div><h1>Consulta de vendas</h1>
+  <p class="sub">Totais de cada sorteio (tipo e data), só para controlo interno. Contam apenas as vendas válidas, com as correções feitas; as vendas anuladas ficam de fora. Valores a 0,50 € por unidade.</p>`;
+  if (!co.k) { $('#v-consulta').innerHTML = top + '<p class="empty">Ainda não há vendas registadas.</p>'; return; }
+  const c = consultaSorteio(co.k);
+  $('#v-consulta').innerHTML = top + `<label class="lbl" for="co-k">Sorteio</label><select class="in" id="co-k">${S.allS().filter(s => ks.some(k => k.startsWith(s.id + '|'))).map(s => `<optgroup label="${esc(s.nome)}">${ks.filter(k => k.startsWith(s.id + '|')).map(k => `<option value="${k}"${k === co.k ? ' selected' : ''}>${esc(s.nome)} · sorteio ${dmy(k.split('|')[1])}</option>`).join('')}</optgroup>`).join('')}</select>
+  <h2>${esc(S.labK(co.k))}</h2>
+  <div class="scroll"><table class="t"><thead><tr><th></th><th class="r">Números</th><th class="r">Unidades</th><th class="r">Valor</th></tr></thead><tbody>
+  ${c.cats.map(x => `<tr><td>${x.t}</td><td class="r">${nf(x.n)}</td><td class="r">${fmtInt(x.u)}</td><td class="r">${fmtEur(x.c)}</td></tr>`).join('')}
+  <tr class="tt"><td>Total</td><td class="r">${nf(c.total.n)}</td><td class="r">${fmtInt(c.total.u)}</td><td class="r">${fmtEur(c.total.c)}</td></tr></tbody></table></div>
+  <p class="sum">${pl(c.vendas, 'venda válida', 'vendas válidas')}${c.anuladas ? ` · ${pl(c.anuladas, 'venda anulada', 'vendas anuladas')} (não ${c.anuladas === 1 ? 'conta' : 'contam'})` : ''}</p>`;
+}
+
 /* ======================= NAVEGAÇÃO ======================= */
-const R = ['registar', 'inicio', 'historico', 'numeros', 'mais', 'estatisticas', 'copias'];
+const R = ['registar', 'inicio', 'historico', 'numeros', 'mais', 'estatisticas', 'copias', 'consulta'];
 let route = 'registar';
-export function render() { ({ registar: drawReg, inicio: drawIni, historico: drawHist, numeros: drawNum, mais: drawMais, estatisticas: drawEst, copias: drawCopias })[route](); }
+export function render() { ({ registar: drawReg, inicio: drawIni, historico: drawHist, numeros: drawNum, mais: drawMais, estatisticas: drawEst, copias: drawCopias, consulta: drawCons })[route](); }
 function go(want) {
   const h = typeof want === 'string' ? want : location.hash.slice(1);
   route = R.includes(h) ? h : 'registar';
   if (typeof want === 'string') try { history.replaceState(null, '', '#' + route); } catch (_) {}
-  const navR = route === 'estatisticas' || route === 'copias' ? 'mais' : route;
+  const navR = route === 'estatisticas' || route === 'copias' || route === 'consulta' ? 'mais' : route;
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + route));
   document.querySelectorAll('nav.bar button').forEach(b => b.classList.toggle('on', b.dataset.v === navR));
   closeAll(); render(); $('main').scrollTop = 0;
@@ -597,8 +636,8 @@ function bind() {
       case 'close': closeAll(); break;
       case 'back': back(); break;
       case 'c-today': tmp.data = T(); drawSheet(); break;
-      case 'c-sid': if (tmp.sid !== v) { tmp.sid = v; tmp.ds = ''; } drawSheet(); break;
-      case 'c-dsug': tmp.ds = v; drawSheet(); break;
+      case 'c-sid': if (corr) break; if (tmp.sid !== v) { tmp.sid = v; tmp.ds = ''; } drawSheet(); break;
+      case 'c-dsug': if (corr) break; tmp.ds = v; drawSheet(); break;
       case 'c-ok': if (!validDate(tmp.ds)) { toast('Escolha a data do sorteio.'); break; } ctx = { data: tmp.data, sid: tmp.sid, ds: tmp.ds }; closeAll(); setMsg('Data e sorteio atualizados.', 'k'); drawReg(); break;
       case 'venda': openSheet(() => vendaSheet(v)); break;
       case 'talao': openSheet(() => talaoSheet(v)); break;
@@ -678,7 +717,7 @@ function bind() {
     const t = ev.target;
     switch (t.id) {
       case 'c-date': tmp.data = t.value || T(); drawSheet(); break;
-      case 'c-ds': tmp.ds = validDate(t.value) ? t.value : ''; drawSheet(); break;
+      case 'c-ds': if (corr) break; tmp.ds = validDate(t.value) ? t.value : ''; drawSheet(); break;
       case 'i-sid': ini.sid = t.value; drawIni(); break;
       case 'i-a': ini.a = t.value; drawIni(); break;
       case 'i-b': ini.b = t.value; drawIni(); break;
@@ -690,6 +729,7 @@ function bind() {
       case 'n-ed': nu.k = t.value; drawNum(); break;
       case 'n-sort': nu.sort = t.value; nu.max = 60; drawNumBody(); break;
       case 'e-sid': es.sid = t.value; drawEst(); break;
+      case 'co-k': co.k = t.value; drawCons(); break;
       case 'e-a': es.a = t.value; drawEst(); break;
       case 'e-b': es.b = t.value; drawEst(); break;
     }
