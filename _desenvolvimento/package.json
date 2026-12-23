@@ -1,0 +1,11 @@
+{
+  "name": "vendas-testes",
+  "private": true,
+  "description": "Testes automáticos da aplicação Registo de Vendas (não fazem parte da aplicação publicada)",
+  "scripts": {
+    "test": "playwright test",
+    "test:rigoroso": "playwright test --config=rigoroso.config.js"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": { "@playwright/test": "1.63.0" }
+}

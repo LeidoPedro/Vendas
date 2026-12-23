@@ -1,0 +1,40 @@
+# Corre os testes automáticos em cada envio para um ramo de trabalho e em cada pedido de integração.
+# Não publica nada: só tem permissão de leitura.
+name: Testes
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: _desenvolvimento
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # as versões antigas são lidas do histórico
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultados
+          path: _desenvolvimento/resultados/
+          retention-days: 14
