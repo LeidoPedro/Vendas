@@ -1,5 +1,5 @@
 // Passagem real entre versões: o código antigo, tal como foi publicado, cria os dados; a versão em desenvolvimento recebe-os.
-const { test, expect, INICIO, abrir, recarregar, lerBD, criar } = require('./apoio/base');
+const { test, expect, INICIO, abrir, recarregar, escolherSorteio, teclas, guardar, vendas, lerBD, criar } = require('./apoio/base');
 const { PUBLICADAS, versaoSW, versaoUI } = require('./apoio/versoes');
 
 const ATUAL = versaoSW('atual');
@@ -85,6 +85,24 @@ for (const v of antigas) {
     });
   });
 }
+
+// O rascunho com tipo e data do sorteio existe desde a 1.2.0.
+for (const v of antigas.filter(v => !['1.0.0', '1.1.0'].includes(v))) test(`uma venda em curso na ${v} não se perde ao atualizar`, async ({ page, servidor }) => {
+  servidor.versao = v;
+  await page.clock.install({ time: INICIO });
+  await abrir(page, servidor.url);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  await recarregar(page);
+  await escolherSorteio(page, { sorteio: 'Euromilhões', dataSorteio: '2026-12-25' });
+  await teclas(page, '1235>4562>');
+  servidor.versao = 'atual';
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
+  await Promise.all([page.waitForEvent('load'), page.locator('#upd button').click()]);
+  await expect(page.locator('#msg')).toContainText('foi recuperada');
+  expect(await page.evaluate(async () => (await import('/js/ui.js')).APP.versao)).toBe(versaoUI('atual'));
+  await guardar(page);
+  expect(await vendas(page)).toEqual([['000001', 1, '2026-12-23', '123×5 456×2', 'ativa']]);
+});
 
 test('primeira abertura: a aplicação reabre sem Internet, com os dados', async ({ app, servidor }) => {
   await app.evaluate(() => navigator.serviceWorker.ready.then(() => {}));

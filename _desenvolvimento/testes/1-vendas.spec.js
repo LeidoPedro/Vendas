@@ -1,4 +1,4 @@
-const { test, expect, HOJE, abrir, recarregar, teclas, escolherSorteio, guardar, lerBD, vendas, criar, defeito } = require('./apoio/base');
+const { test, expect, HOJE, abrir, recarregar, teclas, escolherSorteio, guardar, lerBD, vendas, criar } = require('./apoio/base');
 
 const SORTEIO = { dataSorteio: '2026-12-25' };
 
@@ -186,60 +186,272 @@ test.describe('Consulta e ecrãs', () => {
   });
 });
 
-test.describe('Defeitos conhecidos no ecrã Registar', () => {
-  test('defeito 1: a data da venda escolhida mantém-se ao reabrir a aplicação', async ({ app }) => {
+// Defeitos da versão 1.3.0, corrigidos na 1.3.1. Todos estes testes reprovam na 1.3.0, exceto os marcados com (*),
+// que protegem comportamentos que já estavam certos.
+const linhas = async page => (await vendas(page)).map(v => v[3]);
+const campo = async page => [await page.locator('#f-num b').innerText(), await page.locator('#f-uni b').innerText()].map(t => t.trim());
+async function corrigirPrimeira(page) {
+  await page.locator('nav [data-v="historico"]').click();
+  await page.locator('#h-list .vc').first().click();
+  await page.locator('[data-act="corrigir"]').click();
+  await expect(page.locator('#done .corr')).toBeVisible();
+}
+
+test.describe('Data da venda ao reabrir (defeito 1)', () => {
+  test('no mesmo dia, a data escolhida mantém-se e a venda é gravada com ela', async ({ app }) => {
     await escolherSorteio(app, { dataVenda: '2026-12-01', ...SORTEIO });
     await teclas(app, '1235>');
-    await expect(app.locator('#ctx')).toContainText('01/12');
     await recarregar(app);
+    await expect(app.locator('#ctx')).toHaveClass(/\bw\b/);
+    await expect(app.locator('#ctx .warn')).toContainText('Atenção: a data da venda (01/12) não é a de hoje (23/12)');
     await guardar(app);
-    defeito(1, { obtido: (await vendas(app))[0][2], correto: '2026-12-01', atual: HOJE });
+    expect((await vendas(app))[0][2]).toBe('2026-12-01');
   });
 
-  test('defeito 2: trocar o número em curso não junta as unidades antigas às novas', async ({ app }) => {
+  test('num dia novo, a data escolhida mantém-se, com aviso, e o sorteio volta a ser pedido', async ({ app }) => {
+    await escolherSorteio(app, { dataVenda: '2026-12-01', ...SORTEIO });
+    await teclas(app, '1235>');
+    await abrirNoDia(app, '2026-12-24T09:00:00Z');
+    await expect(app.locator('#ctx .warn')).toContainText('Atenção: a data da venda (01/12) não é a de hoje (24/12)');
+    await expect(app.locator('#ctx')).toContainText('Sem data do sorteio');
+    await expect(app.locator('#msg')).toContainText('A data da venda continua a ser 01/12');
     await escolherSorteio(app, SORTEIO);
+    await guardar(app);
+    expect(await vendas(app)).toEqual([['000001', 1, '2026-12-01', '123×5', 'ativa']]);
+  });
+
+  test('num dia novo, uma data que era a do próprio dia passa para a de hoje (*)', async ({ app }) => {
+    await escolherSorteio(app, SORTEIO);
+    await teclas(app, '1235>');
+    await abrirNoDia(app, '2026-12-24T09:00:00Z');
+    await expect(app.locator('#ctx')).toContainText('Hoje 24/12');
+    await expect(app.locator('#ctx')).toContainText('Sem data do sorteio');
+    await expect(app.locator('#ctx .warn')).not.toContainText('não é a de hoje');
+  });
+
+  test('uma data guardada inválida é ignorada, sem erro', async ({ app }) => {
+    for (const data of ['2026-02-30', 'x', 5, null, '"><b>']) {
+      await app.evaluate(data => localStorage.setItem('rv-ctx', JSON.stringify({ data, sid: 'em', ds: '2026-12-25', dia: '2026-12-23' })), data);
+      await recarregar(app);
+      await expect(app.locator('#ctx')).toContainText('Hoje 23/12');
+    }
+  });
+});
+
+// Reabre a aplicação noutro dia: o mesmo armazenamento, com o relógio adiantado.
+async function abrirNoDia(page, instante) {
+  await page.clock.setFixedTime(new Date(instante));
+  await recarregar(page);
+}
+
+test.describe('Número e unidades em curso (defeitos 2 e 3)', () => {
+  test.beforeEach(async ({ app }) => { await escolherSorteio(app, SORTEIO); });
+
+  test('trocar o número não junta as unidades antigas às novas', async ({ app }) => {
     await teclas(app, '1235');
     await app.locator('#f-num').click();
     await teclas(app, '4565');
     await guardar(app);
-    defeito(2, { obtido: (await vendas(app))[0][3], correto: '456×5', atual: '456×55' });
+    expect(await linhas(app)).toEqual(['456×5']);
   });
 
-  test('defeito 3: um número incompleto impede a gravação, em vez de ser descartado', async ({ app }) => {
-    await escolherSorteio(app, SORTEIO);
+  test('apagar algarismos do número também limpa as unidades', async ({ app }) => {
+    await teclas(app, '1235');
+    await app.locator('#f-num').click();
+    await teclas(app, '<4');
+    expect(await campo(app)).toEqual(['124', '0']);
+    await teclas(app, '7');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['124×7']);
+  });
+
+  test('tocar no campo Número sem o alterar mantém as unidades (*)', async ({ app }) => {
+    await teclas(app, '1235');
+    await app.locator('#f-num').click();
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['123×5']);
+  });
+
+  test('um número incompleto impede a gravação e a mensagem diz o que falta', async ({ app }) => {
     await teclas(app, '1112>2225');
     await app.locator('#f-num').click();
     await teclas(app, '34');
     await app.locator('#save').click();
-    await expect(app.locator('#msg')).not.toContainText('Agora');
-    await expect(app.locator('#save')).not.toContainText('A guardar');
-    defeito(3, { obtido: (await vendas(app)).map(v => v[3]), correto: [], atual: ['111×2'] });
+    await expect(app.locator('#msg')).toContainText('Complete as unidades ou apague o número em curso');
+    expect(await linhas(app)).toEqual([]);
+    await teclas(app, '46>');            // completa 344 × 6
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×2 344×6']);
   });
 
-  test('defeito 6: duas janelas com o mesmo rascunho não perdem linhas', async ({ app, servidor }) => {
+  test('durante uma correção, valem as mesmas regras', async ({ app }) => {
+    await teclas(app, '1111>');
+    await guardar(app);
+    await corrigirPrimeira(app);
+    await teclas(app, '1235');
+    await app.locator('#f-num').click();
+    await teclas(app, '34');
+    await app.locator('#save').click();
+    await expect(app.locator('#msg')).toContainText('Complete as unidades');
+    await expect(app.locator('#app')).not.toHaveClass(/\bso\b/);
+    await teclas(app, '45>');
+    await app.locator('#save').click();
+    await app.locator('[data-act="corr-ok"]').click();
+    await expect(app.locator('#done')).toContainText('corrigida');
+    expect(await linhas(app)).toEqual(['111×1 344×5']);
+  });
+});
+
+test.describe('Duas janelas com o mesmo rascunho (defeito 6)', () => {
+  // A primeira janela tem 111 × 1 em curso; a segunda abre com o mesmo rascunho e a primeira guarda-o.
+  async function duasJanelas(app, servidor) {
     await escolherSorteio(app, SORTEIO);
     await teclas(app, '1111>');
     const outra = await app.context().newPage();
     await outra.clock.install({ time: new Date('2026-12-23T12:01:00Z') });
     await abrir(outra, servidor.url);
+    await expect(outra.locator('#lines .ln')).toHaveCount(1);
     await guardar(app);
-    await teclas(outra, '2227>');
-    await outra.locator('#save').click();
-    await expect(outra.locator('#save')).not.toContainText('A guardar');
-    const gravado = (await vendas(outra)).some(v => v[3].includes('222×7'));
-    const dizGuardada = await outra.locator('#done').innerText().then(t => t.includes('guardada'));
-    // Correto: ou a linha fica gravada, ou a aplicação não diz que a venda foi guardada.
-    defeito(6, { obtido: { perdida: dizGuardada && !gravado }, correto: { perdida: false }, atual: { perdida: true } });
+    return outra;
+  }
+
+  test('com a mesma lista, há uma só venda (*)', async ({ app, servidor }) => {
+    const outra = await duasJanelas(app, servidor);
+    await guardar(outra);
+    await expect(outra.locator('#done')).toContainText('Venda 000001 guardada');
+    expect(await linhas(app)).toEqual(['111×1']);
   });
 
-  test('defeito 7: Desfazer durante uma edição não altera o número errado', async ({ app }) => {
-    await escolherSorteio(app, SORTEIO);
-    await teclas(app, '1111>2222>');
-    await app.locator('[data-act="rm"][data-v="0"]').click();
-    await app.locator('[data-act="ln"][data-v="0"]').click();
+  test('com listas diferentes, pergunta antes de gravar e mostra o que já está gravado', async ({ app, servidor }) => {
+    const outra = await duasJanelas(app, servidor);
+    await teclas(outra, '2227>');
+    await outra.locator('#save').click();
+    await expect(outra.locator('#sheet h2')).toContainText('já foi guardada noutra janela');
+    await expect(outra.locator('#sheet')).toContainText('000001');
+    await expect(outra.locator('#sheet')).toContainText('222 × 7');
+    await expect(outra.locator('#msg')).toContainText('NÃO foi guardada');
+    expect(await linhas(app)).toEqual(['111×1']);
+  });
+
+  test('«Voltar à lista» não grava nem perde nada; sem a linha repetida, guarda-se só o que falta', async ({ app, servidor }) => {
+    const outra = await duasJanelas(app, servidor);
+    await teclas(outra, '2227>');
+    await outra.locator('#save').click();
+    await outra.getByRole('button', { name: 'Voltar à lista' }).click();
+    await expect(outra.locator('#lines .ln')).toHaveCount(2);
+    expect(await linhas(app)).toEqual(['111×1']);
+    await outra.locator('[data-act="rm"][data-v="0"]').click();
+    await outra.locator('#save').click();
+    await outra.getByRole('button', { name: 'Guardar como venda nova' }).click();
+    await expect(outra.locator('#done')).toContainText('Venda 000002 guardada');
+    expect(await vendas(app)).toEqual([['000001', 1, HOJE, '111×1', 'ativa'], ['000002', 2, HOJE, '222×7', 'ativa']]);
+  });
+
+  test('«Guardar como venda nova» grava a lista completa uma só vez, mesmo com dois toques', async ({ app, servidor }) => {
+    const outra = await duasJanelas(app, servidor);
+    await teclas(outra, '2227');           // sem tocar em Adicionar
+    await outra.locator('#save').click();
+    await outra.getByRole('button', { name: 'Guardar como venda nova' }).evaluate(b => { b.click(); b.click(); });
+    await expect(outra.locator('#done')).toContainText('Venda 000002 guardada');
+    await expect(outra.locator('#lines .ln')).toHaveCount(0);
+    expect(await vendas(app)).toEqual([['000001', 1, HOJE, '111×1', 'ativa'], ['000002', 2, HOJE, '111×1 222×7', 'ativa']]);
+  });
+
+  test('se a venda da outra janela já foi anulada, também pergunta', async ({ app, servidor }) => {
+    const outra = await duasJanelas(app, servidor);
+    await app.evaluate(async () => { const S = await import('/js/store.js'); await S.anularVenda(S.st.V[0].id, ''); });
+    await outra.locator('#save').click();
+    await expect(outra.locator('#sheet')).toContainText('anulada');
+    expect(await vendas(app)).toHaveLength(1);
+  });
+
+  test('uma data ou um sorteio diferente também conta como lista diferente', async ({ app, servidor }) => {
+    for (const x of [{ dataVenda: '2026-12-22' }, { sorteioId: 'tb' }, { dataSorteio: '2026-12-29' }]) {
+      const chave = JSON.stringify(x);
+      await criar(app, [{ chave }]);
+      await expect(criar(app, [{ chave, ...x }])).rejects.toThrow(/noutra janela/);
+    }
+    // A mesma venda, com as linhas por outra ordem, continua a ser a mesma.
+    const L = [{ numero: '001', unidades: 1 }, { numero: '002', unidades: 2 }];
+    const [a] = await criar(app, [{ chave: 'k', linhas: L }]), [b] = await criar(app, [{ chave: 'k', linhas: [...L].reverse() }]);
+    expect(b.id).toBe(a.id);
+    expect(await vendas(app)).toHaveLength(4);
+  });
+});
+
+test.describe('Desfazer a remoção de uma linha (defeito 7)', () => {
+  test.beforeEach(async ({ app }) => { await escolherSorteio(app, SORTEIO); await teclas(app, '1111>2222>3333>'); });
+  const remover = (app, i) => app.locator(`[data-act="rm"][data-v="${i}"]`).click();
+  const editar = (app, i) => app.locator(`[data-act="ln"][data-v="${i}"]`).click();
+
+  test('com uma linha posterior em edição, altera só essa linha', async ({ app }) => {
+    await remover(app, 0); await editar(app, 0);
     await app.locator('#t-act').click();
     await teclas(app, '9>');
     await guardar(app);
-    defeito(7, { obtido: (await vendas(app))[0][3], correto: '111×1 222×9', atual: '111×9 222×2' });
+    expect(await linhas(app)).toEqual(['111×1 222×9 333×3']);
+  });
+
+  test('com uma linha anterior em edição, altera só essa linha (*)', async ({ app }) => {
+    await remover(app, 2); await editar(app, 0);
+    await app.locator('#t-act').click();
+    await teclas(app, '9>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×9 222×2 333×3']);
+  });
+
+  test('se o número já foi reintroduzido, soma na mesma linha, sem a repetir', async ({ app }) => {
+    await remover(app, 0);
+    await teclas(app, '1114>');
+    await app.locator('#t-act').click();
+    await expect(app.locator('#lines .ln')).toHaveCount(3);
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['222×2 333×3 111×5']);
+  });
+
+  test('depois de a venda ser guardada, Desfazer não mexe na venda seguinte', async ({ app }) => {
+    await remover(app, 0);
+    await app.evaluate(() => document.querySelector('#save').click());
+    await expect(app.locator('#done .done')).toBeVisible();
+    await app.evaluate(() => document.querySelector('#t-act').click());
+    await expect(app.locator('#lines .ln')).toHaveCount(0);
+    expect(await linhas(app)).toEqual(['222×2 333×3']);
+  });
+});
+
+test.describe('Tocar numa linha com outra introdução em curso (defeito 9)', () => {
+  test.beforeEach(async ({ app }) => { await escolherSorteio(app, SORTEIO); await teclas(app, '1111>2222>'); });
+
+  for (const [nome, t, esperado] of [['completo', '3334', ['333', '4']], ['sem unidades', '333', ['333', '0']], ['incompleto', '33', ['33_', '0']]]) {
+    test(`um número ${nome} não é descartado e a mensagem explica o que fazer`, async ({ app }) => {
+      await teclas(app, t);
+      await app.locator('[data-act="ln"][data-v="0"]').click();
+      await expect(app.locator('#msg')).toContainText('Primeiro adicione ou apague');
+      expect((await campo(app)).map(x => x.replace(/\s/g, ''))).toEqual(esperado);
+    });
+  }
+
+  test('o número completo é gravado se se guardar logo a seguir', async ({ app }) => {
+    await teclas(app, '3334');
+    await app.locator('[data-act="ln"][data-v="0"]').click();
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×1 222×2 333×4']);
+  });
+
+  test('as unidades novas de uma linha em alteração não se perdem ao tocar noutra', async ({ app }) => {
+    await app.locator('[data-act="ln"][data-v="0"]').click();
+    await teclas(app, '9');
+    await app.locator('[data-act="ln"][data-v="1"]').click();
+    await expect(app.locator('#msg')).toContainText('Primeiro toque em Atualizar');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×9 222×2']);
+  });
+
+  test('sem nada em curso, tocar numa linha permite alterá-la (*)', async ({ app }) => {
+    await app.locator('[data-act="ln"][data-v="0"]').click();
+    await app.locator('[data-act="ln"][data-v="1"]').click();
+    await teclas(app, '8>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×1 222×8']);
   });
 });
