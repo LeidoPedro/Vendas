@@ -258,7 +258,9 @@ test.describe('Número e unidades em curso (defeitos 2 e 3)', () => {
   test('apagar algarismos do número também limpa as unidades', async ({ app }) => {
     await teclas(app, '1235');
     await app.locator('#f-num').click();
-    await teclas(app, '<4');
+    await teclas(app, '<');
+    expect((await campo(app)).map(x => x.replace(/\s/g, ''))).toEqual(['12_', '0']);
+    await teclas(app, '4');
     expect(await campo(app)).toEqual(['124', '0']);
     await teclas(app, '7');
     await guardar(app);

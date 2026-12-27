@@ -43,15 +43,15 @@ As versões das ferramentas estão fixadas em `package-lock.json`. A data, o fus
 
 | Ficheiro | Conteúdo |
 |---|---|
-| `1-vendas.spec.js` | Registo, correção, anulação, reativação, totais, estatísticas, consulta por sorteio, largura em telemóvel, defeitos 1, 2, 3, 6 e 7 |
+| `1-vendas.spec.js` | Registo, correção, anulação, reativação, totais, estatísticas, consulta por sorteio, largura em telemóvel, defeitos 1, 2, 3, 6, 7 e 9 (corrigidos na 1.3.1) |
 | `2-taloes.spec.js` | Numeração, duas janelas, conteúdo do talão, ESC/POS, CP858 |
 | `3-copias.spec.js` | Guardar, substituir, juntar, ficheiros inválidos, CSV, defeitos 4, 5 e 8 |
-| `4-transicoes.spec.js` | Passagem real de cada versão publicada para a que está em desenvolvimento, cópias antigas, funcionamento offline |
+| `4-transicoes.spec.js` | Passagem real de cada versão publicada para a que está em desenvolvimento, cópias antigas, venda em curso ao atualizar, funcionamento offline |
 | `5-publicacao.spec.js` | Coerência entre ficheiros e número de versão |
 
 ### Defeitos conhecidos
 
-Os testes com «defeito N» no nome descrevem o resultado correto e o resultado errado que a versão 1.3.0 dá.
+Os testes com «defeito N» no nome descrevem o resultado correto e o resultado errado que a versão atual dá. Faltam corrigir os defeitos 4, 5 e 8.
 
 - `npm test` passa enquanto o defeito se mantiver tal como descrito. **Passar aqui significa «defeito confirmado», não «funciona bem».**
 - `npm run test:rigoroso` exige já o resultado correto e, por isso, reprova enquanto houver defeitos por corrigir.

@@ -104,9 +104,12 @@ O valor é calculado ao imprimir, a **0,50 € por unidade** em todas as lotaria
 
 ## 7. Publicar uma versão nova (só se o código for alterado)
 
-1. Em `sw.js`, mude `VERSAO` (por exemplo de `rv-1.3.0` para `rv-1.3.1`). Em `js/ui.js`, mude `versao: '1.3.0'` para o mesmo número.
-2. Envie os ficheiros alterados para o repositório (**Add file → Upload files**, por cima dos antigos).
-3. No telemóvel aparece «Há uma versão nova da aplicação». Toque em **Atualizar**. **Os dados não são afetados.**
+**Qualquer alteração no ramo `main` publica a aplicação de imediato.** Por isso, o trabalho faz-se noutro ramo e só passa para `main` depois de testado e aprovado. O processo completo e os testes automáticos estão em `_desenvolvimento/PROCESSO.md`, pasta que não aparece no site.
+
+1. Num ramo separado, altere o código e mude o número da versão em dois sítios: `VERSAO` em `sw.js` (por exemplo `rv-1.3.1`) e `versao` em `js/ui.js` (`1.3.1`).
+2. Confirme que todos os testes passam e reveja o ZIP da versão.
+3. Depois da aprovação, integre o ramo em `main` com um *pull request*. Não envie ficheiros soltos para `main`: pode ficar publicada uma mistura de versões.
+4. No telemóvel aparece «Há uma versão nova da aplicação». Se tiver uma venda em curso, guarde-a primeiro. Toque em **Atualizar**. **Os dados não são afetados.**
 
 Se `VERSAO` não for alterada, o telemóvel continua a usar a versão antiga guardada.
 
@@ -117,3 +120,13 @@ Se `VERSAO` não for alterada, o telemóvel continua a usar a versão antiga gua
 - A partilha direta do ficheiro JSON depende do Android e do Chrome. Quando não está disponível, aparece só **Guardar ficheiro**.
 - O GitHub Pages é gratuito, mas é um serviço de terceiros. Se um dia deixar de estar disponível, a aplicação instalada continua a funcionar sem Internet. Para mudar de alojamento, publique os mesmos ficheiros noutro serviço estático gratuito e passe os dados com uma cópia de segurança.
 - Não use navegação anónima: os dados desaparecem ao fechar a janela.
+
+## 9. Alterações
+
+**1.3.1** (correções no ecrã Registar; a base de dados, as cópias de segurança, a numeração e o talão não mudam)
+- A data da venda escolhida mantém-se ao reabrir a aplicação, com um aviso quando não é a de hoje. Antes, passava para a de hoje sem aviso.
+- Ao trocar o número, as unidades já escritas são limpas. Antes, juntavam-se às novas (5 e 5 dava 55).
+- Um número incompleto impede a gravação e é indicado o que falta. Antes, podia ser descartado sem aviso.
+- Com a aplicação aberta em duas janelas, se a mesma venda em curso já tiver sido guardada na outra com um conteúdo diferente, a aplicação pergunta antes de gravar.
+- «Desfazer» repõe a linha removida sem alterar outra.
+- Tocar numa linha da lista já não descarta o número ou as unidades que estavam a ser escritos.

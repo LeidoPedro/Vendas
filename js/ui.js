@@ -4,7 +4,7 @@ import * as S from './store.js';
 import * as B from './backup.js';
 import * as TL from './talao.js';
 const st = S.st, ed = S.ed, so = S.so, tot = S.tot, lab = S.lab;
-export const APP = { versao: '1.3.0', installPrompt: null };
+export const APP = { versao: '1.3.1', installPrompt: null };
 
 const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } },
@@ -62,7 +62,7 @@ function loadDraft() {
     lines = d.linhas.filter(l => validNum(l.numero) && Number.isInteger(l.unidades) && l.unidades > 0);
     if (lines.length) { draftKey = d.chave || uid(); setMsg('A venda que estava em curso foi recuperada.', 'k'); }
   }
-  if (ctx.data !== T()) setMsg(`${lines.length ? 'A venda que estava em curso foi recuperada. ' : ''}A data da venda continua a ser ${dm(ctx.data)}, que não é a de hoje.`, 'e');
+  if (ctx.data !== T()) setMsg(`${lines.length ? 'Venda em curso recuperada. ' : ''}A data da venda continua a ser ${dm(ctx.data)}.`, 'e');
 }
 function key(k) {
   if (saving) return;
@@ -149,9 +149,9 @@ function outraJanelaSheet(v, L) {
   const lista = x => x.map(l => `${l.numero} × ${l.unidades}`).join(', ');
   return `<h2>Esta venda já foi guardada noutra janela</h2>
   <p>Ficou gravada com o código <b>${v.codigo}</b>${v.estado === 'anulada' ? ' e depois foi anulada' : ''}, mas é diferente da que está aqui. Nada foi gravado agora.</p>
-  <div class="edbox"><b>Já gravada (${esc(lab(ed(v.edicaoId)))}, venda de ${dmy(v.dataVenda)}):</b> ${lista(v.linhas)}</div>
-  <div class="edbox"><b>Nesta janela (${esc(S.labK(ctx.sid + '|' + ctx.ds))}, venda de ${dmy(ctx.data)}):</b> ${lista(L)}</div>
-  <p class="sub">Para não registar números duas vezes, volte à lista, retire os que já estão gravados e guarde o resto. «Guardar como venda nova» grava tudo o que está nesta janela.</p>
+  <div class="lbl">Já gravada: ${esc(lab(ed(v.edicaoId)))}, venda de ${dmy(v.dataVenda)}</div><div class="edbox"><b>${lista(v.linhas)}</b></div>
+  <div class="lbl">Nesta janela: ${esc(S.labK(ctx.sid + '|' + ctx.ds))}, venda de ${dmy(ctx.data)}</div><div class="edbox"><b>${lista(L)}</b></div>
+  <p class="sub">Para não registar números duas vezes, volte à lista, retire os que já estão gravados e guarde de novo: a aplicação volta a perguntar. «Guardar como venda nova» grava tudo o que está nesta janela.</p>
   <button class="btn p w big" data-act="close">Voltar à lista</button>
   <button class="btn w" data-act="save-nova">Guardar como venda nova</button>`;
 }
