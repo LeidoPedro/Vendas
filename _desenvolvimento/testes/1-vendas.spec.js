@@ -450,7 +450,7 @@ test.describe('Tocar numa linha com outra introdução em curso (defeito 9)', ()
 });
 
 test.describe('Unidades por confirmar numa linha em alteração (defeito 10)', () => {
-  const PENDENTE = /unidades do 111 ainda não foram confirmadas.*Atualizar.*Cancelar alteração/;
+  const PENDENTE = /Unidades do 111 por confirmar: toque em Atualizar ou cancele/;
   const linha = (app, i) => app.locator(`[data-act="ln"][data-v="${i}"]`);
   // 111 × 1 e 222 × 2 na lista; a linha 111 fica em alteração, com 9 unidades por confirmar.
   test.beforeEach(async ({ app }) => {
@@ -462,6 +462,7 @@ test.describe('Unidades por confirmar numa linha em alteração (defeito 10)', (
   async function continuaPendente(app) {
     await expect(app.locator('#msg')).toContainText(PENDENTE);
     await expect(app.locator('#msg')).toHaveClass(/\be\b/);
+    await expect(app.getByRole('button', { name: 'Cancelar alteração' })).toBeVisible();
     expect(await campo(app)).toEqual(['111', '9']);
     await expect(app.locator('#f-uni')).toHaveClass(/\bon\b/);
     await expect(app.locator('#lines .ln.ed .n')).toHaveText('111');
@@ -483,6 +484,14 @@ test.describe('Unidades por confirmar numa linha em alteração (defeito 10)', (
     await teclas(app, '8>');
     await guardar(app);
     expect(await linhas(app)).toEqual(['111×9 222×8']);
+  });
+
+  test('num ecrã pequeno (360 × 640), a mensagem não tapa Atualizar, Cancelar nem Guardar', async ({ app }) => {
+    await app.setViewportSize({ width: 360, height: 640 });
+    await app.locator('#f-num').click();
+    await continuaPendente(app);
+    const barra = (await app.locator('nav.bar').boundingBox()).y;
+    for (const s of ['#k-ok', '[data-act="ed-cancel"]', '#save']) { const c = await app.locator(s).boundingBox(); expect(c.y + c.height, s).toBeLessThanOrEqual(barra); }
   });
 
   test('tocar outra vez na mesma linha também não apaga as unidades', async ({ app }) => {

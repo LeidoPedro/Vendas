@@ -119,7 +119,7 @@ function desfazer(lista, i, l) {
 // Antes de mudar de linha ou de campo: se houver uma introdução por concluir, avisa em vez de a descartar.
 function emCurso() {
   if (cur.edit >= 0 ? !cur.uni : !cur.num) return false;
-  setMsg(cur.edit >= 0 ? `As unidades do ${cur.num} ainda não foram confirmadas. Toque em Atualizar ou em Cancelar alteração.` : 'Primeiro adicione ou apague o número que está a escrever.', 'e');
+  setMsg(cur.edit >= 0 ? `Unidades do ${cur.num} por confirmar: toque em Atualizar ou cancele.` : 'Primeiro adicione ou apague o número que está a escrever.', 'e');
   errF = cur.f; return true;
 }
 function preview() {
@@ -191,8 +191,8 @@ function drawReg() {
   fu.querySelector('b').innerHTML = cur.uni || (cur.edit >= 0 ? `<i>${lines[cur.edit].unidades}</i>` : '<i>0</i>');
   fn.querySelector('span').textContent = cur.edit >= 0 ? 'A alterar' : 'Número';
   errF = '';
-  const m = $('#msg'); m.className = 'msg' + (msg.c ? ' ' + msg.c : ''); m.textContent = msg.t;
-  if (cur.edit >= 0) m.insertAdjacentHTML('beforeend', ' <button class="lnk" data-act="ed-cancel">Cancelar alteração</button>');
+  const m = $('#msg'); m.className = 'msg' + (msg.c ? ' ' + msg.c : ''); m.innerHTML = `<span>${esc(msg.t)}</span>`;
+  if (cur.edit >= 0) m.insertAdjacentHTML('beforeend', '<button class="lnk" data-act="ed-cancel">Cancelar alteração</button>');
   $('#k-ok').textContent = cur.f === 'num' ? 'Seguinte' : cur.edit >= 0 ? 'Atualizar' : 'Adicionar';
   const P = preview(), s = $('#save');
   s.disabled = saving || !P.length;
