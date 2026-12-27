@@ -141,8 +141,19 @@ async function save() {
     last = v.id; lines = []; newCur(); draftKey = uid(); flash = -1;
     setMsg('Pronto para a próxima venda. A data e o sorteio mantêm-se.', 'k');
     pedirPersistencia();
-  } catch (e) { setMsg('A venda NÃO foi guardada: ' + e.message, 'e'); }
+  } catch (e) { setMsg('A venda NÃO foi guardada: ' + e.message, 'e'); if (e.vendaExistente) openSheet(() => outraJanelaSheet(e.vendaExistente, L)); }
   finally { saving = false; drawReg(); saveDraft(); }
+}
+// A mesma venda em curso foi guardada noutra janela, mas com outro conteúdo: a decisão é sempre do utilizador.
+function outraJanelaSheet(v, L) {
+  const lista = x => x.map(l => `${l.numero} × ${l.unidades}`).join(', ');
+  return `<h2>Esta venda já foi guardada noutra janela</h2>
+  <p>Ficou gravada com o código <b>${v.codigo}</b>${v.estado === 'anulada' ? ' e depois foi anulada' : ''}, mas é diferente da que está aqui. Nada foi gravado agora.</p>
+  <div class="edbox"><b>Já gravada (${esc(lab(ed(v.edicaoId)))}, venda de ${dmy(v.dataVenda)}):</b> ${lista(v.linhas)}</div>
+  <div class="edbox"><b>Nesta janela (${esc(S.labK(ctx.sid + '|' + ctx.ds))}, venda de ${dmy(ctx.data)}):</b> ${lista(L)}</div>
+  <p class="sub">Para não registar números duas vezes, volte à lista, retire os que já estão gravados e guarde o resto. «Guardar como venda nova» grava tudo o que está nesta janela.</p>
+  <button class="btn p w big" data-act="close">Voltar à lista</button>
+  <button class="btn w" data-act="save-nova">Guardar como venda nova</button>`;
 }
 function startCorr(id) {
   const v = st.V.find(x => x.id === id);
@@ -647,6 +658,7 @@ function bind() {
       case 'ln': { const i = +v; if (emCurso(i)) { drawReg(); break; } cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
       case 'rm': { const i = +v, lista = lines, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => desfazer(lista, i, l)); break; }
       case 'save': save(); break;
+      case 'save-nova': if (saving || !stack.length) break; closeAll(); draftKey = uid(); save(); break;
       case 'corr-cancel': endCorr(); setMsg('Correção cancelada. A venda original não foi alterada.'); drawReg(); break;
       case 'corr-ok': run(async () => { const id = corr.id; await S.corrigirVenda(id, { dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: preview() }, $('#c-mot').value); endCorr(); last = id; closeAll(); setMsg('Correção guardada. Pronto para a próxima venda.', 'k'); drawReg(); toast('Venda corrigida. O registo de alterações guarda os valores anteriores.'); }); break;
       case 'corrigir': startCorr(v); break;

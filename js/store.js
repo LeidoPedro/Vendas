@@ -75,6 +75,7 @@ export function cleanLinhas(linhas) {
   if (!m.size) throw new Error('A venda não tem números.');
   return [...m].map(([numero, unidades]) => ({ numero, unidades }));
 }
+const mesmasLinhas = (a, b) => a.length === b.length && a.every(x => b.some(y => y.numero === x.numero && y.unidades === x.unidades));
 function checkVenda(dataVenda, sorteioId, dataSorteio) {
   if (!validDate(dataVenda)) throw new Error('Data da venda inválida.');
   if (!so(sorteioId)) throw new Error('Escolha o tipo de sorteio.');
@@ -149,7 +150,12 @@ export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, ch
     // Proteção contra duplicação: a mesma chave de rascunho nunca cria duas vendas.
     if (chave) {
       const ex = await db.req(s.vendas.index('chave').get(chave));
-      if (ex) return { venda: ex, repetida: true };
+      if (ex) {
+        // Outra janela com o mesmo rascunho já o guardou: só é a mesma venda se o conteúdo for igual.
+        const e = await db.req(s.edicoes.get(ex.edicaoId));
+        if (ex.estado === 'ativa' && ex.dataVenda === dataVenda && kE(e) === sorteioId + '|' + dataSorteio && mesmasLinhas(ex.linhas, L)) return { venda: ex, repetida: true };
+        throw Object.assign(new Error('Esta venda já foi guardada noutra janela, com outro conteúdo.'), { vendaExistente: ex });
+      }
     }
     const m = await db.req(s.meta.get('contador'));
     let n = (m ? m.valor : 0) + 1;
