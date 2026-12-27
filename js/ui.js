@@ -67,7 +67,7 @@ function key(k) {
     last = null;
     if (cur.f === 'num') {
       if (cur.num.length >= 3) cur.num = '';
-      cur.num += k;
+      cur.num += k; cur.uni = ''; // as unidades já escritas eram do número anterior
       if (cur.num.length === 3) toUni(); else setMsg(HINT);
     } else {
       if (cur.uni === '' && k === '0') { setMsg('As unidades começam em 1.', 'e'); errF = 'uni'; }
@@ -78,7 +78,7 @@ function key(k) {
       if (cur.uni) cur.uni = cur.uni.slice(0, -1);
       else if (cur.edit >= 0) { newCur(); setMsg('Alteração cancelada.'); }
       else { cur.f = 'num'; cur.num = cur.num.slice(0, -1); setMsg(HINT); }
-    } else { cur.num = cur.num.slice(0, -1); setMsg(HINT); }
+    } else { cur.num = cur.num.slice(0, -1); cur.uni = ''; setMsg(HINT); }
   } else if (k === 'ok') {
     if (cur.f === 'num') {
       if (!cur.num) { setMsg(lines.length ? (corr ? 'Escreva outro número ou toque em Guardar correção.' : 'Escreva outro número ou toque em Guardar venda.') : HINT); errF = 'num'; }
