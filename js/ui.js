@@ -108,6 +108,14 @@ function addLine() {
   }
   newCur();
 }
+// Repõe uma linha removida, só se a venda em curso ainda for a mesma. A linha em alteração continua a ser a mesma.
+function desfazer(lista, i, l) {
+  if (lines !== lista || saving) return;
+  const j = lines.findIndex(x => x.numero === l.numero), p = Math.min(i, lines.length);
+  if (j >= 0) lines[j].unidades += l.unidades;
+  else { lines.splice(p, 0, l); if (cur.edit >= p) cur.edit++; }
+  setMsg(`${l.numero} reposto.`, 'k'); drawReg();
+}
 function preview() {
   const L = lines.map(l => ({ ...l }));
   if (cur.edit >= 0) { if (cur.uni) L[cur.edit].unidades = +cur.uni; }
@@ -631,7 +639,7 @@ function bind() {
       case 'fnum': if (cur.edit >= 0) newCur(); cur.f = 'num'; setMsg(HINT); drawReg(); break;
       case 'funi': if (cur.num.length === 3 || cur.edit >= 0) { cur.f = 'uni'; setMsg('Agora as unidades.'); } else if (cur.num) { cur.num = cur.num.padStart(3, '0'); toUni(); } else { setMsg('Escreva primeiro o número.', 'e'); errF = 'num'; } drawReg(); break;
       case 'ln': { const i = +v; cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
-      case 'rm': { const i = +v, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => { lines.splice(Math.min(i, lines.length), 0, l); setMsg(`${l.numero} reposto.`, 'k'); drawReg(); }); break; }
+      case 'rm': { const i = +v, lista = lines, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => desfazer(lista, i, l)); break; }
       case 'save': save(); break;
       case 'corr-cancel': endCorr(); setMsg('Correção cancelada. A venda original não foi alterada.'); drawReg(); break;
       case 'corr-ok': run(async () => { const id = corr.id; await S.corrigirVenda(id, { dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: preview() }, $('#c-mot').value); endCorr(); last = id; closeAll(); setMsg('Correção guardada. Pronto para a próxima venda.', 'k'); drawReg(); toast('Venda corrigida. O registo de alterações guarda os valores anteriores.'); }); break;
