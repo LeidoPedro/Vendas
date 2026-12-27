@@ -43,16 +43,18 @@ function validCtx(c) {
   const t = T(), s = c && so(c.sid);
   const sid = s && s.ativo ? s.id : S.actS()[0].id;
   const ds = c && sid === c.sid && validDate(c.ds) ? c.ds : '';
-  return { data: c && c.data ? c.data : t, sid, ds };
+  return { data: c && validDate(c.data) ? c.data : t, sid, ds };
 }
 function saveDraft() {
   if (corr) return;
-  LS.set('rv-ctx', { sid: ctx.sid, ds: ctx.ds, dia: T() });
+  LS.set('rv-ctx', { data: ctx.data, sid: ctx.sid, ds: ctx.ds, dia: T() });
   if (lines.length) LS.set('rv-rascunho', { linhas: lines, chave: draftKey }); else LS.del('rv-rascunho');
 }
 function loadDraft() {
   // A data do sorteio escolhida só se mantém no próprio dia; num dia novo tem de ser escolhida outra vez.
-  const c = LS.get('rv-ctx'); if (c && c.dia !== T()) c.ds = '';
+  // A data da venda também se mantém, exceto se era a do próprio dia: nesse caso passa para a de hoje.
+  const c = LS.get('rv-ctx');
+  if (c && c.dia !== T()) { c.ds = ''; if (c.data === c.dia) c.data = ''; }
   ctx = validCtx(c);
   newCur(); setMsg(HINT);
   const d = LS.get('rv-rascunho');
@@ -60,6 +62,7 @@ function loadDraft() {
     lines = d.linhas.filter(l => validNum(l.numero) && Number.isInteger(l.unidades) && l.unidades > 0);
     if (lines.length) { draftKey = d.chave || uid(); setMsg('A venda que estava em curso foi recuperada.', 'k'); }
   }
+  if (ctx.data !== T()) setMsg(`${lines.length ? 'A venda que estava em curso foi recuperada. ' : ''}A data da venda continua a ser ${dm(ctx.data)}, que não é a de hoje.`, 'e');
 }
 function key(k) {
   if (saving) return;
@@ -142,7 +145,7 @@ function startCorr(id) {
 function endCorr() { ctx = validCtx(corr.prev); corr = null; lines = []; newCur(); }
 function drawReg() {
   const w = [], t = T();
-  if (ctx.data !== t) w.push('A data da venda não é hoje.');
+  if (ctx.data !== t) w.push(`Atenção: a data da venda (${dm(ctx.data)}) não é a de hoje (${dm(t)}).`);
   if (!ctx.ds) w.push('Escolha a data do sorteio: toque aqui.');
   else if (ctx.ds < ctx.data) w.push(`A data do sorteio (${dm(ctx.ds)}) é anterior à data da venda.`);
   const c = $('#ctx'); c.className = 'ctx' + (w.length ? ' w' : '');
