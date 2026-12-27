@@ -43,7 +43,7 @@ As versões das ferramentas estão fixadas em `package-lock.json`. A data, o fus
 
 | Ficheiro | Conteúdo |
 |---|---|
-| `1-vendas.spec.js` | Registo, correção, anulação, reativação, totais, estatísticas, consulta por sorteio, largura em telemóvel, defeitos 1, 2, 3, 6, 7 e 9 (corrigidos na 1.3.1) |
+| `1-vendas.spec.js` | Registo, correção, anulação, reativação, totais, estatísticas, consulta por sorteio, largura em telemóvel, defeitos 1, 2, 3, 6, 7, 9 e 10 (corrigidos na 1.3.1) |
 | `2-taloes.spec.js` | Numeração, duas janelas, conteúdo do talão, ESC/POS, CP858 |
 | `3-copias.spec.js` | Guardar, substituir, juntar, ficheiros inválidos, CSV, defeitos 4, 5 e 8 |
 | `4-transicoes.spec.js` | Passagem real de cada versão publicada para a que está em desenvolvimento, cópias antigas, venda em curso ao atualizar, funcionamento offline |

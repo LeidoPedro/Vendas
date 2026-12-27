@@ -116,10 +116,10 @@ function desfazer(lista, i, l) {
   else { lines.splice(p, 0, l); if (cur.edit >= p) cur.edit++; }
   setMsg(`${l.numero} reposto.`, 'k'); drawReg();
 }
-// Antes de alterar a linha i: se houver outra introdução por concluir, avisa em vez de a descartar.
-function emCurso(i) {
-  if (cur.edit >= 0 ? cur.edit === i || !cur.uni : !cur.num) return false;
-  setMsg(cur.edit >= 0 ? `Primeiro toque em Atualizar para confirmar as unidades do ${cur.num}, ou apague-as.` : 'Primeiro adicione ou apague o número que está a escrever.', 'e');
+// Antes de mudar de linha ou de campo: se houver uma introdução por concluir, avisa em vez de a descartar.
+function emCurso() {
+  if (cur.edit >= 0 ? !cur.uni : !cur.num) return false;
+  setMsg(cur.edit >= 0 ? `As unidades do ${cur.num} ainda não foram confirmadas. Toque em Atualizar ou em Cancelar alteração.` : 'Primeiro adicione ou apague o número que está a escrever.', 'e');
   errF = cur.f; return true;
 }
 function preview() {
@@ -192,6 +192,7 @@ function drawReg() {
   fn.querySelector('span').textContent = cur.edit >= 0 ? 'A alterar' : 'Número';
   errF = '';
   const m = $('#msg'); m.className = 'msg' + (msg.c ? ' ' + msg.c : ''); m.textContent = msg.t;
+  if (cur.edit >= 0) m.insertAdjacentHTML('beforeend', ' <button class="lnk" data-act="ed-cancel">Cancelar alteração</button>');
   $('#k-ok').textContent = cur.f === 'num' ? 'Seguinte' : cur.edit >= 0 ? 'Atualizar' : 'Adicionar';
   const P = preview(), s = $('#save');
   s.disabled = saving || !P.length;
@@ -653,9 +654,10 @@ function bind() {
     switch (a) {
       case 'go': go(v); break;
       case 'ctx': tmp = { ...ctx }; openSheet(ctxSheet); break;
-      case 'fnum': if (cur.edit >= 0) newCur(); cur.f = 'num'; setMsg(HINT); drawReg(); break;
+      case 'fnum': if (cur.edit >= 0) { if (emCurso()) { drawReg(); break; } newCur(); } cur.f = 'num'; setMsg(HINT); drawReg(); break;
       case 'funi': if (cur.num.length === 3 || cur.edit >= 0) { cur.f = 'uni'; setMsg('Agora as unidades.'); } else if (cur.num) { cur.num = cur.num.padStart(3, '0'); toUni(); } else { setMsg('Escreva primeiro o número.', 'e'); errF = 'num'; } drawReg(); break;
-      case 'ln': { const i = +v; if (emCurso(i)) { drawReg(); break; } cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
+      case 'ln': { const i = +v; if (emCurso()) { drawReg(); break; } cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
+      case 'ed-cancel': { const l = lines[cur.edit]; if (!l) break; newCur(); setMsg(`Alteração cancelada. O ${l.numero} mantém ${l.unidades} unid.`); drawReg(); break; }
       case 'rm': { const i = +v, lista = lines, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => desfazer(lista, i, l)); break; }
       case 'save': save(); break;
       case 'save-nova': if (saving || !stack.length) break; closeAll(); draftKey = uid(); save(); break;

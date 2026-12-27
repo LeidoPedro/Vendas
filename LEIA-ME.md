@@ -129,4 +129,5 @@ Se `VERSAO` não for alterada, o telemóvel continua a usar a versão antiga gua
 - Um número incompleto impede a gravação e é indicado o que falta. Antes, podia ser descartado sem aviso.
 - Com a aplicação aberta em duas janelas, se a mesma venda em curso já tiver sido guardada na outra com um conteúdo diferente, a aplicação pergunta antes de gravar.
 - «Desfazer» repõe a linha removida sem alterar outra.
-- Tocar numa linha da lista já não descarta o número ou as unidades que estavam a ser escritos.
+- Tocar numa linha da lista já não descarta o número que estava a ser escrito.
+- Enquanto houver unidades por confirmar numa linha em alteração, não é possível mudar de linha nem para o campo «Número». A aplicação pede para tocar em **Atualizar** ou em **Cancelar alteração** (botão novo).
