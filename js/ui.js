@@ -116,6 +116,12 @@ function desfazer(lista, i, l) {
   else { lines.splice(p, 0, l); if (cur.edit >= p) cur.edit++; }
   setMsg(`${l.numero} reposto.`, 'k'); drawReg();
 }
+// Antes de alterar a linha i: se houver outra introdução por concluir, avisa em vez de a descartar.
+function emCurso(i) {
+  if (cur.edit >= 0 ? cur.edit === i || !cur.uni : !cur.num) return false;
+  setMsg(cur.edit >= 0 ? `Primeiro toque em Atualizar para confirmar as unidades do ${cur.num}, ou apague-as.` : 'Primeiro adicione ou apague o número que está a escrever.', 'e');
+  errF = cur.f; return true;
+}
 function preview() {
   const L = lines.map(l => ({ ...l }));
   if (cur.edit >= 0) { if (cur.uni) L[cur.edit].unidades = +cur.uni; }
@@ -638,7 +644,7 @@ function bind() {
       case 'ctx': tmp = { ...ctx }; openSheet(ctxSheet); break;
       case 'fnum': if (cur.edit >= 0) newCur(); cur.f = 'num'; setMsg(HINT); drawReg(); break;
       case 'funi': if (cur.num.length === 3 || cur.edit >= 0) { cur.f = 'uni'; setMsg('Agora as unidades.'); } else if (cur.num) { cur.num = cur.num.padStart(3, '0'); toUni(); } else { setMsg('Escreva primeiro o número.', 'e'); errF = 'num'; } drawReg(); break;
-      case 'ln': { const i = +v; cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
+      case 'ln': { const i = +v; if (emCurso(i)) { drawReg(); break; } cur = { num: lines[i].numero, uni: '', f: 'uni', edit: i }; setMsg(`Novas unidades para ${lines[i].numero} (atuais: ${lines[i].unidades}).`, 'k'); drawReg(); break; }
       case 'rm': { const i = +v, lista = lines, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => desfazer(lista, i, l)); break; }
       case 'save': save(); break;
       case 'corr-cancel': endCorr(); setMsg('Correção cancelada. A venda original não foi alterada.'); drawReg(); break;
