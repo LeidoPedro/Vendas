@@ -440,20 +440,120 @@ test.describe('Tocar numa linha com outra introdução em curso (defeito 9)', ()
     expect(await linhas(app)).toEqual(['111×1 222×2 333×4']);
   });
 
-  test('as unidades novas de uma linha em alteração não se perdem ao tocar noutra', async ({ app }) => {
-    await app.locator('[data-act="ln"][data-v="0"]').click();
-    await teclas(app, '9');
-    await app.locator('[data-act="ln"][data-v="1"]').click();
-    await expect(app.locator('#msg')).toContainText('Primeiro toque em Atualizar');
-    await guardar(app);
-    expect(await linhas(app)).toEqual(['111×9 222×2']);
-  });
-
   test('sem nada em curso, tocar numa linha permite alterá-la (*)', async ({ app }) => {
     await app.locator('[data-act="ln"][data-v="0"]').click();
     await app.locator('[data-act="ln"][data-v="1"]').click();
     await teclas(app, '8>');
     await guardar(app);
     expect(await linhas(app)).toEqual(['111×1 222×8']);
+  });
+});
+
+test.describe('Unidades por confirmar numa linha em alteração (defeito 10)', () => {
+  const PENDENTE = /unidades do 111 ainda não foram confirmadas.*Atualizar.*Cancelar alteração/;
+  const linha = (app, i) => app.locator(`[data-act="ln"][data-v="${i}"]`);
+  // 111 × 1 e 222 × 2 na lista; a linha 111 fica em alteração, com 9 unidades por confirmar.
+  test.beforeEach(async ({ app }) => {
+    await escolherSorteio(app, SORTEIO);
+    await teclas(app, '1111>2222>');
+    await linha(app, 0).click();
+    await teclas(app, '9');
+  });
+  async function continuaPendente(app) {
+    await expect(app.locator('#msg')).toContainText(PENDENTE);
+    await expect(app.locator('#msg')).toHaveClass(/\be\b/);
+    expect(await campo(app)).toEqual(['111', '9']);
+    await expect(app.locator('#f-uni')).toHaveClass(/\bon\b/);
+    await expect(app.locator('#lines .ln.ed .n')).toHaveText('111');
+  }
+
+  test('cenário 1: tocar no campo Número é impedido, e Atualizar confirma', async ({ app }) => {
+    await app.locator('#f-num').click();
+    await continuaPendente(app);
+    await teclas(app, '>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×9 222×2']);
+  });
+
+  test('cenário 2: tocar noutra linha é impedido, e Atualizar confirma', async ({ app }) => {
+    await linha(app, 1).click();
+    await continuaPendente(app);
+    await teclas(app, '>');
+    await linha(app, 1).click();
+    await teclas(app, '8>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×9 222×8']);
+  });
+
+  test('tocar outra vez na mesma linha também não apaga as unidades', async ({ app }) => {
+    await linha(app, 0).click();
+    await continuaPendente(app);
+  });
+
+  test('toques repetidos nunca forçam a mudança, e os algarismos seguintes contam para as mesmas unidades', async ({ app }) => {
+    for (let i = 0; i < 3; i++) { await app.locator('#f-num').click(); await linha(app, 1).click(); }
+    await continuaPendente(app);
+    await teclas(app, '5>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×95 222×2']);
+  });
+
+  test('«Cancelar alteração» repõe as unidades anteriores e liberta os campos', async ({ app }) => {
+    await app.locator('#f-num').click();
+    await app.getByRole('button', { name: 'Cancelar alteração' }).click();
+    await expect(app.locator('#msg')).toContainText('Alteração cancelada. O 111 mantém 1 unid.');
+    await expect(app.getByRole('button', { name: 'Cancelar alteração' })).toHaveCount(0);
+    await linha(app, 1).click();
+    await teclas(app, '7>3334>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×1 222×7 333×4']);
+  });
+
+  test('depois de apagar as unidades com a tecla, já é possível mudar', async ({ app }) => {
+    await teclas(app, '<');
+    await linha(app, 1).click();
+    expect((await campo(app))[0]).toBe('222');
+    await app.locator('#f-num').click();
+    await teclas(app, '3334>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×1 222×2 333×4']);
+  });
+
+  test('Guardar venda sem tocar em Atualizar grava as unidades escritas (*)', async ({ app }) => {
+    await expect(app.locator('#save')).toContainText('2 números · 11 unid.');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×9 222×2']);
+  });
+
+  test('remover outra linha, desfazer e mudar de ecrã mantêm as unidades por confirmar (*)', async ({ app }) => {
+    await app.locator('[data-act="rm"][data-v="1"]').click();
+    expect(await campo(app)).toEqual(['111', '9']);
+    await app.locator('#t-act').click();
+    await app.locator('nav [data-v="historico"]').click();
+    await app.locator('nav [data-v="registar"]').click();
+    expect(await campo(app)).toEqual(['111', '9']);
+    await teclas(app, '>');
+    await guardar(app);
+    expect(await linhas(app)).toEqual(['111×9 222×2']);
+  });
+
+  test('durante a correção de uma venda, vale a mesma proteção', async ({ app }) => {
+    await teclas(app, '>');
+    await guardar(app);
+    await corrigirPrimeira(app);
+    await linha(app, 0).click();
+    await teclas(app, '9');
+    await app.locator('#f-num').click();
+    await continuaPendente(app);
+    await linha(app, 1).click();
+    await continuaPendente(app);
+    await app.getByRole('button', { name: 'Cancelar alteração' }).click();
+    await expect(app.locator('#done .corr')).toBeVisible();   // cancela a alteração da linha, não a correção
+    await linha(app, 1).click();
+    await teclas(app, '6>');
+    await app.locator('#save').click();
+    await app.locator('[data-act="corr-ok"]').click();
+    await expect(app.locator('#done')).toContainText('corrigida');
+    expect(await linhas(app)).toEqual(['111×9 222×6']);
   });
 });
