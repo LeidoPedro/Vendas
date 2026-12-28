@@ -41,7 +41,8 @@ export const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.re
 
 // Executa fn(stores) numa única transação. fn só deve aguardar pedidos do IndexedDB.
 export async function run(names, mode, fn) {
-  const t = db.transaction(names, mode);
+  // «strict»: a escrita só é dada como concluída depois de o sistema a passar para o disco.
+  const t = db.transaction(names, mode, mode === 'readwrite' ? { durability: 'strict' } : undefined);
   const s = {};
   for (const n of names) s[n] = t.objectStore(n);
   const done = new Promise((res, rej) => {

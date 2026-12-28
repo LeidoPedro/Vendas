@@ -1,6 +1,7 @@
 // Cópias de segurança (JSON completo), recuperação e exportação CSV.
 import * as db from './db.js';
 import { st, reload, setMeta, so, ed, tot, normalizarTaloes } from './store.js';
+import { intervalo } from './rascunho.js';
 import { iso, pad, dmy, dt, validNum, validUni, validDate, uid } from './util.js';
 
 export const FORMATO = 'registo-vendas-backup';
@@ -101,6 +102,7 @@ export async function importar(d, modo) {
   const newer = (inc, loc) => (inc.versao || 1) > (loc.versao || 1) || ((inc.versao || 1) === (loc.versao || 1) && (inc.alteradoEm || 0) > (loc.alteradoEm || 0));
   await db.run(db.STORES, 'readwrite', async s => {
     if (modo === 'substituir') {
+      if (await db.req(s.meta.count(intervalo()))) throw new Error('Há uma edição em curso no Registar. Guarde-a ou descarte-a antes de substituir os dados.');
       for (const n of ['sorteios', 'edicoes', 'vendas', 'alteracoes']) await db.req(s[n].clear());
       await db.req(s.meta.delete('contador'));
     }

@@ -3,6 +3,7 @@ import { $, esc, pad, iso, pd, add, today as T, daysBetween, MO, dm, dmy, wdS, l
 import * as S from './store.js';
 import * as B from './backup.js';
 import * as TL from './talao.js';
+import * as RA from './rascunho.js';
 const st = S.st, ed = S.ed, so = S.so, tot = S.tot, lab = S.lab;
 export const APP = { versao: '1.3.1', installPrompt: null };
 
@@ -33,6 +34,7 @@ const PL = { hoje: 'Hoje', ontem: 'Ontem', '7d': 'Últimos 7 dias', '30d': 'Últ
 
 /* ======================= REGISTAR ======================= */
 let ctx, cur, lines = [], saving = false, busy = false, last = null, flash = -1, msg = { t: '', c: '' }, errF = '', tmp, draftKey = uid(), corr = null, lastDay = T();
+let diaCtx = T(), inativoOk = '', recup = 0, porRecuperar = [], rascFalhou = false;
 let rawbtLock = false;
 const HINT = 'Escreva o número (001 a 999)';
 const setMsg = (t, c = '') => { msg = { t, c }; };
@@ -45,24 +47,117 @@ function validCtx(c) {
   const ds = c && sid === c.sid && validDate(c.ds) ? c.ds : '';
   return { data: c && validDate(c.data) ? c.data : t, sid, ds };
 }
-function saveDraft() {
+// Num dia novo, a data do sorteio volta a ter de ser escolhida (nunca é preenchida automaticamente). A data da venda
+// mantém-se, exceto se era a do próprio dia: nesse caso passa para a de hoje.
+const doDia = (c, dia) => validCtx(!c || dia === T() ? c : { ...c, ds: '', data: c.data === dia ? '' : c.data });
+// Há alguma coisa escrita que ainda não está gravada numa venda?
+const temConteudo = () => !!(corr || lines.length || cur.num || cur.uni);
+// diaCtx: dia em que a data da venda e o sorteio foram escolhidos ou confirmados. Com uma venda em curso, a data e o
+// sorteio nunca mudam sozinhos: se forem de outro dia, têm de ser confirmados antes de guardar.
+const porConfirmar = () => !corr && temConteudo() && diaCtx !== T();
+function ajustarDia() { if (!temConteudo() && diaCtx !== T()) { ctx = doDia(ctx, diaCtx); diaCtx = T(); } }
+// Depois de mudarem os tipos de sorteio (aqui ou noutra janela).
+function ajustarCtx() {
   if (corr) return;
-  LS.set('rv-ctx', { data: ctx.data, sid: ctx.sid, ds: ctx.ds, dia: T() });
-  if (lines.length) LS.set('rv-rascunho', { linhas: lines, chave: draftKey }); else LS.del('rv-rascunho');
+  const s = so(ctx.sid);
+  if (!temConteudo() || !s) { if (!s) diaCtx = temConteudo() ? '' : T(); ctx = validCtx(ctx); } else if (!s.ativo && ctx.sid !== inativoOk) diaCtx = '';
 }
-function loadDraft() {
-  // A data do sorteio escolhida só se mantém no próprio dia; num dia novo tem de ser escolhida outra vez.
-  // A data da venda também se mantém, exceto se era a do próprio dia: nesse caso passa para a de hoje.
-  const c = LS.get('rv-ctx');
-  if (c && c.dia !== T()) { c.ds = ''; if (c.data === c.dia) c.data = ''; }
-  ctx = validCtx(c);
-  newCur(); setMsg(HINT);
+function saveDraft() {
+  if (saving) return;
+  if (!temConteudo()) recup = 0;
+  if (!corr) LS.set('rv-ctx', { data: ctx.data, sid: ctx.sid, ds: ctx.ds, dia: diaCtx });
+  RA.gravar(temConteudo() ? { v: 1, linhas: lines, cur: { num: cur.num, uni: cur.uni, f: cur.f, alterar: cur.edit >= 0 }, ctx, dia: diaCtx, chave: draftKey, corr } : null);
+}
+// Um rascunho das versões até à 1.3.0 (localStorage) passa para a base de dados; só depois é apagado do sítio antigo.
+async function importarAntigo() {
   const d = LS.get('rv-rascunho');
-  if (d && Array.isArray(d.linhas)) {
-    lines = d.linhas.filter(l => validNum(l.numero) && Number.isInteger(l.unidades) && l.unidades > 0);
-    if (lines.length) { draftKey = d.chave || uid(); setMsg('A venda que estava em curso foi recuperada.', 'k'); }
+  if (!d) return;
+  if (Array.isArray(d.linhas) && d.linhas.length) {
+    const c = LS.get('rv-ctx') || {}, chave = typeof d.chave === 'string' && d.chave ? d.chave : uid();
+    await RA.importar('antigo-' + chave, { v: 1, linhas: d.linhas, cur: {}, ctx: { data: c.data || c.dia, sid: c.sid, ds: c.ds }, dia: c.dia || '', chave, corr: null });
   }
-  if (ctx.data !== T()) setMsg(`${lines.length ? 'Venda em curso recuperada. ' : ''}A data da venda continua a ser ${dm(ctx.data)}.`, 'e');
+  LS.del('rv-rascunho');
+}
+async function loadDraft() {
+  const c = LS.get('rv-ctx');
+  ctx = doDia(c, c && c.dia); newCur(); setMsg(HINT);
+  if (ctx.data !== T()) setMsg(`A data da venda continua a ser ${dm(ctx.data)}.`, 'e');
+  RA.aoMudarEstado(f => { rascFalhou = f; if (route === 'registar') drawReg(); });
+  try {
+    await RA.iniciar();
+    await importarAntigo();
+    porRecuperar = (await RA.outros(true)).livres;
+    if (porRecuperar.length === 1) await recuperar(porRecuperar[0].id);
+  } catch (e) { console.error(e); rascFalhou = true; }
+}
+// Repõe um rascunho nesta janela, que tem de estar vazia. Nunca grava uma venda nem dá números.
+async function recuperar(id) {
+  if (temConteudo()) { toast('Já há uma edição em curso nesta janela. Guarde-a ou descarte-a primeiro.'); return false; }
+  const v = await RA.assumir(id);
+  porRecuperar = (await RA.outros()).livres;
+  if (!v) { toast('Este rascunho já não está disponível: foi aberto, guardado ou descartado noutra janela.'); return false; }
+  const x = v.cur || {}, c = v.ctx || {}, s = so(c.sid);
+  const L = (Array.isArray(v.linhas) ? v.linhas : []).filter(l => l && validNum(l.numero) && Number.isSafeInteger(l.unidades) && l.unidades > 0).map(l => ({ numero: l.numero, unidades: l.unidades }));
+  const ex = !v.corr && st.V.find(y => y.chave && y.chave === v.chave);
+  if (ex && ex.estado === 'ativa' && !x.num && S.mesmaVenda(ex, ed(ex.edicaoId), { dataVenda: c.data, sorteioId: c.sid, dataSorteio: c.ds, linhas: L })) {
+    RA.gravar(null); setMsg(`O rascunho encontrado já estava guardado como venda ${ex.codigo}.`, 'k'); return false;
+  }
+  const antes = ctx;
+  corr = v.corr || null; lines = L; draftKey = v.chave || uid(); last = null; recup = v.em || Date.now(); newCur();
+  if (/^\d{1,3}$/.test(x.num) && /^\d*$/.test(x.uni) && Number.isSafeInteger(+x.uni)) {
+    cur = { num: x.num, uni: x.uni, f: x.f === 'uni' ? 'uni' : 'num', edit: x.alterar ? lines.findIndex(l => l.numero === x.num) : -1 };
+  }
+  // A data e o sorteio voltam como estavam. O que já não for válido fica por escolher, e é sempre preciso confirmar.
+  ctx = { data: validDate(c.data) ? c.data : T(), sid: s ? s.id : antes.sid, ds: s && validDate(c.ds) ? c.ds : '' };
+  diaCtx = s && validDate(c.data) && (s.ativo || v.corr) ? v.dia || '' : '';
+  setMsg(corr ? `A correção da venda ${corr.base.codigo} foi recuperada.` : porConfirmar() ? 'Rascunho de outro dia: confirme a data e o sorteio antes de guardar.' : 'A venda que estava em curso foi recuperada.', porConfirmar() ? 'e' : 'k');
+  if (cur.edit >= 0 && cur.uni) setMsg(`Unidades do ${cur.num} por confirmar.`, 'e');
+  return true;
+}
+// Limpa o ecrã depois de guardar ou descartar.
+function limpar() {
+  if (corr) { ctx = doDia(corr.prev, corr.prevDia); diaCtx = T(); corr = null; }
+  lines = []; newCur(); draftKey = uid(); recup = 0; inativoOk = '';
+  if (diaCtx !== T()) { ctx = doDia(ctx, diaCtx); diaCtx = T(); }
+}
+// Uma correção sem nada alterado pode ser cancelada sem perguntar.
+const haPerda = () => !corr ? temConteudo() : !!(cur.num || (corr.motivo || '').trim() || ctx.data !== corr.base.dataVenda || JSON.stringify(lines) !== JSON.stringify(corr.base.linhas));
+function descartar() {
+  const c = corr; limpar(); closeAll();
+  setMsg(c ? 'Correção descartada. A venda original não foi alterada.' : 'Rascunho descartado.'); drawReg();
+}
+const listaL = x => x.map(l => `${l.numero} × ${l.unidades}`).join(', ') || '—';
+function conteudoHtml(r) {
+  const c = r.ctx || {}, x = r.cur || {};
+  return `<div class="lbl">${r.corr ? `Correção da venda ${esc(r.corr.base.codigo)}: ` : ''}${esc(c.ds ? S.labK(c.sid + '|' + c.ds) : so(c.sid)?.nome ?? 'sem sorteio')}, venda de ${validDate(c.data) ? dmy(c.data) : '—'}</div>
+  <div class="edbox"><b>${esc(listaL(r.linhas || []))}</b>${x.num ? `<br>Por confirmar: ${esc(x.num)} × ${esc(x.uni || '…')}` : ''}</div>`;
+}
+const atual = () => ({ linhas: lines, cur, ctx, corr });
+function descSheet() {
+  return `<h2>${corr ? `Descartar a correção da venda ${esc(corr.base.codigo)}?` : 'Descartar a venda em curso?'}</h2>
+  ${conteudoHtml(atual())}
+  <p class="sub">${corr ? 'As alterações por guardar perdem-se. A venda original não é alterada.' : 'Esta venda ainda não foi guardada. Se a descartar, não é possível recuperá-la.'}</p>
+  <div class="row2"><button class="btn" data-act="close">Continuar a editar</button><button class="btn a" data-act="desc-ok">Descartar</button></div>`;
+}
+function rascSheet() {
+  return `<h2>Rascunhos por recuperar</h2><p class="sub">Edições que ficaram a meio noutras janelas. Nenhuma foi guardada como venda.</p>
+  ${porRecuperar.map(r => `<div class="card">${conteudoHtml(r.valor)}<p class="sub">Última alteração: ${r.valor.em ? dt(r.valor.em) : '—'}</p><div class="row2"><button class="btn" data-act="ra-del" data-v="${esc(r.id)}">Descartar</button><button class="btn p" data-act="ra-rec" data-v="${esc(r.id)}">Recuperar</button></div></div>`).join('') || '<p class="sub">Não há rascunhos por recuperar.</p>'}`;
+}
+function rascDelSheet(id) {
+  const r = porRecuperar.find(x => x.id === id);
+  return `<h2>Descartar este rascunho?</h2>${r ? conteudoHtml(r.valor) : ''}<p class="sub">Não é possível recuperá-lo depois.</p>
+  <div class="row2"><button class="btn" data-act="back">Voltar</button><button class="btn a" data-act="ra-del-ok" data-v="${esc(id)}">Descartar</button></div>`;
+}
+// «Substituir todos os dados» só é possível sem edições em curso, nesta ou noutras janelas.
+async function edicoesEmCurso() {
+  const o = await RA.outros(); porRecuperar = o.livres;
+  return { aqui: temConteudo(), abertos: o.abertos.length, livres: o.livres.length };
+}
+function bloqueioSheet(b) {
+  return `<h2>Há uma edição em curso</h2><p>Para não a perder, guarde-a ou descarte-a antes de substituir os dados.</p>
+  ${b.aqui ? conteudoHtml(atual()) + '<button class="btn p w" data-act="go" data-v="registar">Ir para o Registar</button>' : ''}
+  ${b.abertos ? `<p class="sub">${b.abertos === 1 ? 'Há uma edição' : `Há ${b.abertos} edições`} em curso noutra janela aberta. Termine-a nessa janela.</p>` : ''}
+  ${b.livres ? '<button class="btn w" data-act="ra-ver">Ver rascunhos por recuperar</button>' : ''}`;
 }
 function key(k) {
   if (saving) return;
@@ -130,6 +225,7 @@ function preview() {
 }
 async function save() {
   if (saving) return;
+  if (porConfirmar()) { setMsg('Confirme a data da venda e o sorteio antes de guardar.', 'e'); drawReg(); tmp = { ...ctx }; openSheet(ctxSheet); return; }
   if (!ctx.ds) { setMsg('Escolha a data do sorteio antes de guardar (toque no cabeçalho).', 'e'); drawReg(); return; }
   if (cur.edit < 0 && cur.num && !cur.uni) { setMsg('Complete as unidades ou apague o número em curso.', 'e'); errF = cur.f === 'num' ? 'num' : 'uni'; drawReg(); return; }
   const L = preview();
@@ -137,20 +233,20 @@ async function save() {
   if (corr) { openSheet(corrSheet); return; }
   saving = true; drawReg();
   try {
-    const v = await S.criarVenda({ dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: L, chave: draftKey });
-    last = v.id; lines = []; newCur(); draftKey = uid(); flash = -1;
+    await RA.esvaziar(); // nenhuma gravação atrasada do rascunho pode ficar para depois da venda
+    const v = await S.criarVenda({ dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: L, chave: draftKey, rascunho: RA.minhaChave() });
+    RA.removido(); limpar(); last = v.id; flash = -1;
     setMsg('Pronto para a próxima venda. A data e o sorteio mantêm-se.', 'k');
     pedirPersistencia();
   } catch (e) { setMsg('A venda NÃO foi guardada: ' + e.message, 'e'); if (e.vendaExistente) openSheet(() => outraJanelaSheet(e.vendaExistente, L)); }
-  finally { saving = false; drawReg(); saveDraft(); }
+  finally { saving = false; drawReg(); }
 }
 // A mesma venda em curso foi guardada noutra janela, mas com outro conteúdo: a decisão é sempre do utilizador.
 function outraJanelaSheet(v, L) {
-  const lista = x => x.map(l => `${l.numero} × ${l.unidades}`).join(', ');
   return `<h2>Esta venda já foi guardada noutra janela</h2>
   <p>Ficou gravada com o código <b>${v.codigo}</b>${v.estado === 'anulada' ? ' e depois foi anulada' : ''}, mas é diferente da que está aqui. Nada foi gravado agora.</p>
-  <div class="lbl">Já gravada: ${esc(lab(ed(v.edicaoId)))}, venda de ${dmy(v.dataVenda)}</div><div class="edbox"><b>${lista(v.linhas)}</b></div>
-  <div class="lbl">Nesta janela: ${esc(S.labK(ctx.sid + '|' + ctx.ds))}, venda de ${dmy(ctx.data)}</div><div class="edbox"><b>${lista(L)}</b></div>
+  <div class="lbl">Já gravada: ${esc(lab(ed(v.edicaoId)))}, venda de ${dmy(v.dataVenda)}</div><div class="edbox"><b>${listaL(v.linhas)}</b></div>
+  <div class="lbl">Nesta janela: ${esc(S.labK(ctx.sid + '|' + ctx.ds))}, venda de ${dmy(ctx.data)}</div><div class="edbox"><b>${listaL(L)}</b></div>
   <p class="sub">Para não registar números duas vezes, volte à lista, retire os que já estão gravados e guarde de novo: a aplicação volta a perguntar. «Guardar como venda nova» grava tudo o que está nesta janela.</p>
   <button class="btn p w big" data-act="close">Voltar à lista</button>
   <button class="btn w" data-act="save-nova">Guardar como venda nova</button>`;
@@ -159,18 +255,34 @@ function startCorr(id) {
   const v = st.V.find(x => x.id === id);
   if (!v || v.estado !== 'ativa') { toast('Só é possível corrigir vendas ativas.'); return; }
   if (corr) { toast('Já está a corrigir outra venda. Termine ou cancele essa correção.'); closeAll(); go('registar'); return; }
-  if (lines.length || cur.num) { toast('Há uma venda em curso no Registar. Guarde-a ou apague-a antes de corrigir.'); return; }
+  if (temConteudo()) { toast('Há uma venda em curso no Registar. Guarde-a ou descarte-a antes de corrigir.'); return; }
   const e = ed(v.edicaoId);
-  corr = { id, prev: { ...ctx } };
+  corr = { id, prev: { ...ctx }, prevDia: diaCtx, motivo: '', base: { codigo: v.codigo, versao: v.versao || 1, dataVenda: v.dataVenda, edicaoId: v.edicaoId, linhas: v.linhas.map(l => ({ ...l })) } };
   ctx = { data: v.dataVenda, sid: e.sorteioId, ds: e.dataSorteio };
   lines = v.linhas.map(l => ({ ...l })); newCur(); last = null;
   setMsg(`A corrigir a venda ${v.codigo}. Altere o que for preciso e toque em Guardar correção.`, 'k');
   closeAll(); go('registar');
 }
-function endCorr() { ctx = validCtx(corr.prev); corr = null; lines = []; newCur(); }
+async function guardarCorr(versaoBase) {
+  if (saving || !corr) return;
+  const id = corr.id; saving = true;
+  try {
+    await RA.esvaziar();
+    await S.corrigirVenda(id, { dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: preview() }, corr.motivo, { rascunho: RA.minhaChave(), versaoBase });
+    RA.removido(); limpar(); last = id; closeAll();
+    setMsg('Correção guardada. Pronto para a próxima venda.', 'k'); toast('Venda corrigida. O registo de alterações guarda os valores anteriores.');
+  } catch (e) {
+    // A venda pode ter mudado depois de esta folha ser mostrada: volta a mostrá-la, já com os valores atuais.
+    await S.reload().catch(() => {}); drawSheet();
+    setMsg('A correção NÃO foi guardada: ' + e.message, 'e'); toast(e.message);
+  } finally { saving = false; drawReg(); }
+}
 function drawReg() {
+  ajustarDia();
   const w = [], t = T();
-  if (ctx.data !== t) w.push(`Atenção: a data da venda (${dm(ctx.data)}) não é a de hoje (${dm(t)}).`);
+  if (rascFalhou) w.push('ATENÇÃO: não foi possível guardar o rascunho. Se a aplicação fechar, perde o que ainda não guardou.');
+  if (porConfirmar()) w.push(`${diaCtx ? `Rascunho de ${dm(diaCtx)}: confirme` : 'Confirme'} a data e o sorteio.`);
+  if (ctx.data !== t && !(porConfirmar() && ctx.data === diaCtx)) w.push(`Atenção: a data da venda (${dm(ctx.data)}) não é a de hoje (${dm(t)}).`);
   if (!ctx.ds) w.push('Escolha a data do sorteio: toque aqui.');
   else if (ctx.ds < ctx.data) w.push(`A data do sorteio (${dm(ctx.ds)}) é anterior à data da venda.`);
   const c = $('#ctx'); c.className = 'ctx' + (w.length ? ' w' : '');
@@ -178,11 +290,16 @@ function drawReg() {
   const lv = last && st.V.find(x => x.id === last);
   if (corr) {
     const v = st.V.find(x => x.id === corr.id);
-    $('#done').innerHTML = `<div class="corr"><span>A corrigir a venda ${v ? v.codigo : ''}</span><button data-act="corr-cancel">Cancelar</button></div>`;
+    const est = !v ? ' (já não existe)' : v.estado !== 'ativa' ? ' (anulada entretanto)' : (v.versao || 1) !== corr.base.versao ? ' (alterada entretanto)' : '';
+    $('#done').innerHTML = `<div class="corr"><span>${recup ? 'Rascunho recuperado: correção da' : 'A corrigir a'} venda ${esc(corr.base.codigo)}${est}</span><button data-act="desc">${recup ? 'Descartar' : 'Cancelar'}</button></div>`;
+  } else if (recup && temConteudo()) {
+    $('#done').innerHTML = `<div class="corr"><span>Rascunho recuperado</span><button data-act="desc">Descartar</button></div>`;
   } else {
     $('#done').innerHTML = lv ? `<div class="done"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19 7"/></svg><div><b>Venda ${lv.codigo} ${lv.versao > 1 ? 'corrigida' : 'guardada'}</b><span>${pl(lv.linhas.length, 'número', 'números')} · ${tot(lv)} unid. · ${esc(lab(ed(lv.edicaoId)))}</span></div>${lv.estado === 'ativa' ? `<button data-act="talao" data-v="${lv.id}">Talão</button><button data-act="anular" data-v="${lv.id}">Anular</button>` : ''}</div>` : '';
   }
   $('#lines').innerHTML = lines.length ? lines.map((l, i) => `<div class="ln${i === flash ? ' fl' : ''}${i === cur.edit ? ' ed' : ''}"><button class="lb" data-act="ln" data-v="${i}"><span class="n tn">${l.numero}</span><span class="x">×</span><span class="u tn">${l.unidades}</span><span class="hint">${i === cur.edit ? 'a alterar' : 'unid.'}</span></button><button class="rm" data-act="rm" data-v="${i}" aria-label="Remover ${l.numero}"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('') : `<p class="empty">Ainda sem números nesta venda.<br>Escreva o número e as unidades no teclado.</p>`;
+  if (!corr && !recup && temConteudo()) $('#lines').insertAdjacentHTML('beforeend', '<button class="lnk" data-act="desc">Descartar venda em curso</button>');
+  if (porRecuperar.length) $('#lines').insertAdjacentHTML('beforeend', `<button class="lnk" data-act="ra-ver">${pl(porRecuperar.length, 'rascunho', 'rascunhos')} por recuperar: ver</button>`);
   const fe = $('#lines .fl'); if (fe) fe.scrollIntoView({ block: 'nearest' }); flash = -1;
   const fn = $('#f-num'), fu = $('#f-uni');
   fn.className = 'fld' + (cur.f === 'num' ? ' on' : '') + (errF === 'num' ? ' err' : '');
@@ -223,7 +340,8 @@ function ctxSheet() {
   <button class="btn p w big" data-act="c-ok">Usar nesta venda</button>`;
   const s0 = so(tmp.sid), chips = S.actS(); if (s0 && !s0.ativo) chips.push(s0);
   const sug = S.sugestoesData(tmp.sid, tmp.data).filter(d => d !== tmp.ds);
-  return `<h2>Data e sorteio da venda</h2>
+  return `<h2>${porConfirmar() ? 'Confirme a data e o sorteio' : 'Data e sorteio da venda'}</h2>
+  ${porConfirmar() ? `<p class="sub">${diaCtx ? `Esta venda foi começada em ${dmy(diaCtx)}.` : 'A data ou o tipo de sorteio precisam de confirmação.'} Verifique os valores, altere-os se for preciso e toque em «Usar nesta venda».</p>` : ''}
   <label class="lbl" for="c-date">Data da venda</label>
   <div class="row"><input class="in" type="date" id="c-date" value="${tmp.data}"><button class="chip${tmp.data === T() ? ' on' : ''}" data-act="c-today">Hoje</button></div>
   <div class="lbl">Sorteio</div>
@@ -261,11 +379,14 @@ function diffHtml(a, b) {
 }
 function corrSheet() {
   const v = st.V.find(x => x.id === corr.id), L = preview();
-  const d = diffHtml(v, { dataVenda: ctx.data, k: ctx.sid + '|' + ctx.ds, linhas: L });
-  return `<h2>Guardar a correção da venda ${v.codigo}?</h2>
+  const novo = { dataVenda: ctx.data, k: ctx.sid + '|' + ctx.ds, linhas: L };
+  if (!v || v.estado !== 'ativa') return `<h2>Não é possível guardar esta correção</h2><p>${v ? `A venda ${v.codigo} foi anulada entretanto. Para a corrigir, reative-a primeiro no Histórico.` : `A venda ${esc(corr.base.codigo)} já não existe neste telemóvel.`} A correção continua guardada como rascunho.</p>${conteudoHtml(atual())}<button class="btn w" data-act="close">Fechar</button>`;
+  const d = diffHtml(v, novo), ver = v.versao || 1, mudou = ver !== corr.base.versao;
+  return `<h2>${mudou ? `A venda ${v.codigo} foi alterada entretanto` : `Guardar a correção da venda ${v.codigo}?`}</h2>
+  ${mudou ? `<p>Depois de começar esta correção, a venda foi alterada, nesta ou noutra janela:</p><ul class="diff">${diffHtml(corr.base, v).join('') || '<li>Sem diferenças nos valores.</li>'}</ul><p><b>Se guardar agora, em relação aos valores atuais:</b></p>` : ''}
   ${d.length ? `<ul class="diff">${d.join('')}</ul><p class="sub">Os valores anteriores ficam guardados no registo de alterações da venda.</p>` : '<p class="sub">Não há alterações em relação à venda original.</p>'}
-  <label class="lbl" for="c-mot">Motivo (opcional)</label><input class="in" id="c-mot" placeholder="Ex.: número trocado" autocomplete="off">
-  <div class="row2"><button class="btn" data-act="back">Voltar</button><button class="btn p" data-act="corr-ok"${d.length ? '' : ' disabled'}>Guardar correção</button></div>`;
+  <label class="lbl" for="c-mot">Motivo (opcional)</label><input class="in" id="c-mot" placeholder="Ex.: número trocado" autocomplete="off" value="${esc(corr.motivo)}">
+  <div class="row2"><button class="btn" data-act="back">Voltar</button><button class="btn p" data-act="corr-ok" data-v="${ver}"${d.length ? '' : ' disabled'}>${mudou ? 'Guardar mesmo assim' : 'Guardar correção'}</button></div>`;
 }
 function vendaSheet(id) {
   const v = st.V.find(x => x.id === id); if (!v) return '<p class="sub">Venda não encontrada.</p>';
@@ -529,7 +650,7 @@ async function entregar(nome, blob, partilha, titulo) {
 }
 function depoisDeImportar(r) {
   imp = null;
-  ctx = validCtx(ctx);
+  ajustarCtx();
   const partes = [pl(r.novos, 'registo novo', 'registos novos')];
   if (r.atualizados) partes.push(pl(r.atualizados, 'atualizado', 'atualizados'));
   if (r.iguais) partes.push(`${nf(r.iguais)} já ${r.iguais === 1 ? 'existia' : 'existiam'}`);
@@ -640,9 +761,19 @@ async function run(fn) {
 export function onVisible() {
   const t = T();
   // Num dia novo, a data do sorteio volta a ter de ser escolhida (nunca é preenchida automaticamente).
-  if (t !== lastDay) { if (!corr) { if (ctx.data === lastDay) ctx.data = t; ctx.ds = ''; } lastDay = t; render(); }
+  if (t !== lastDay) { lastDay = t; ajustarDia(); render(); }
+  RA.outros().then(o => { if (o.livres.length !== porRecuperar.length) { porRecuperar = o.livres; if (route === 'registar') drawReg(); } }).catch(() => {});
 }
-export function showUpdate(fn) { const u = $('#upd'); u.hidden = false; u.querySelector('button').onclick = fn; }
+export function showUpdate(fn) {
+  const u = $('#upd'); u.hidden = false;
+  // Só atualiza depois de o rascunho estar gravado.
+  u.querySelector('button').onclick = async () => {
+    if (saving) return;
+    saveDraft();
+    if (!(await RA.esvaziar()) && temConteudo()) { toast('Não foi possível guardar o rascunho. Guarde a edição em curso antes de atualizar.'); return; }
+    fn();
+  };
+}
 
 /* ======================= EVENTOS ======================= */
 function bind() {
@@ -651,6 +782,7 @@ function bind() {
     const t = ev.target.closest('[data-act],[data-k]'); if (!t) return;
     if (t.dataset.k) { key(t.dataset.k); return; }
     const a = t.dataset.act, v = t.dataset.v;
+    if (saving && a !== 'go') return; // enquanto grava, nada pode mudar a edição em curso
     switch (a) {
       case 'go': go(v); break;
       case 'ctx': tmp = { ...ctx }; openSheet(ctxSheet); break;
@@ -661,15 +793,20 @@ function bind() {
       case 'rm': { const i = +v, lista = lines, l = lines.splice(i, 1)[0]; if (cur.edit === i) newCur(); else if (cur.edit > i) cur.edit--; setMsg(`${l.numero} removido.`); drawReg(); toast(`${l.numero} × ${l.unidades} removido`, 'Desfazer', () => desfazer(lista, i, l)); break; }
       case 'save': save(); break;
       case 'save-nova': if (saving || !stack.length) break; closeAll(); draftKey = uid(); save(); break;
-      case 'corr-cancel': endCorr(); setMsg('Correção cancelada. A venda original não foi alterada.'); drawReg(); break;
-      case 'corr-ok': run(async () => { const id = corr.id; await S.corrigirVenda(id, { dataVenda: ctx.data, sorteioId: ctx.sid, dataSorteio: ctx.ds, linhas: preview() }, $('#c-mot').value); endCorr(); last = id; closeAll(); setMsg('Correção guardada. Pronto para a próxima venda.', 'k'); drawReg(); toast('Venda corrigida. O registo de alterações guarda os valores anteriores.'); }); break;
+      case 'desc': if (haPerda()) openSheet(descSheet); else descartar(); break;
+      case 'desc-ok': if (stack.length) descartar(); break;
+      case 'ra-ver': run(async () => { porRecuperar = (await RA.outros()).livres; closeAll(); openSheet(rascSheet); }); break;
+      case 'ra-rec': run(async () => { await S.reload(); await recuperar(v); closeAll(); go('registar'); }); break;
+      case 'ra-del': openSheet(() => rascDelSheet(v)); break;
+      case 'ra-del-ok': run(async () => { const ok = await RA.apagarOutro(v); porRecuperar = (await RA.outros()).livres; back(); if (!porRecuperar.length) closeAll(); render(); toast(ok ? 'Rascunho descartado.' : 'Este rascunho está aberto noutra janela.'); }); break;
+      case 'corr-ok': guardarCorr(+v); break;
       case 'corrigir': startCorr(v); break;
       case 'close': closeAll(); break;
       case 'back': back(); break;
       case 'c-today': tmp.data = T(); drawSheet(); break;
       case 'c-sid': if (corr) break; if (tmp.sid !== v) { tmp.sid = v; tmp.ds = ''; } drawSheet(); break;
       case 'c-dsug': if (corr) break; tmp.ds = v; drawSheet(); break;
-      case 'c-ok': if (!validDate(tmp.ds)) { toast('Escolha a data do sorteio.'); break; } ctx = { data: tmp.data, sid: tmp.sid, ds: tmp.ds }; closeAll(); setMsg('Data e sorteio atualizados.', 'k'); drawReg(); break;
+      case 'c-ok': if (!validDate(tmp.ds)) { toast('Escolha a data do sorteio.'); break; } ctx = { data: tmp.data, sid: tmp.sid, ds: tmp.ds }; diaCtx = T(); inativoOk = tmp.sid; closeAll(); setMsg('Data e sorteio atualizados.', 'k'); drawReg(); break;
       case 'venda': openSheet(() => vendaSheet(v)); break;
       case 'talao': openSheet(() => talaoSheet(v)); break;
       case 'rawbt': {
@@ -722,7 +859,7 @@ function bind() {
       }); break;
       case 's-tog': run(async () => {
         const s = so(v), ativo = !s.ativo; await S.ativarSorteio(v, ativo); let extra = '';
-        if (!ativo && ctx.sid === v && !corr) { ctx = validCtx(ctx); extra = ` O registo passa a usar ${so(ctx.sid).nome}.`; }
+        if (!ativo && ctx.sid === v && !corr) { inativoOk = ''; ajustarCtx(); extra = temConteudo() ? ' A venda em curso mantém este tipo, mas terá de o confirmar antes de guardar.' : ` O registo passa a usar ${so(ctx.sid).nome}.`; }
         drawMais(); toast(ativo ? `${s.nome} reativado.` : `${s.nome} desativado: deixa de aparecer no registo, mas o histórico mantém-se.${extra}`);
       }); break;
       case 's-delask': openSheet(() => sDelSheet(v)); break;
@@ -734,12 +871,13 @@ function bind() {
       case 'imp-pick': { const i = $('#imp-file'); i.value = ''; i.click(); break; }
       case 'imp-cancel': imp = null; drawCopias(); break;
       case 'imp-merge': run(async () => { const r = await B.importar(imp.dados, 'juntar'); depoisDeImportar(r); }); break;
-      case 'imp-replace': openSheet(replSheet); break;
+      case 'imp-replace': run(async () => { const b = await edicoesEmCurso(); openSheet(b.aqui || b.abertos || b.livres ? () => bloqueioSheet(b) : replSheet); }); break;
       case 'imp-replace-ok': run(async () => {
+        const b = await edicoesEmCurso(); if (b.aqui || b.abertos || b.livres) { back(); openSheet(() => bloqueioSheet(b)); return; }
         if (st.V.length || st.E.length || st.S.some(s => !s.predefinido)) { const f = await B.ficheiroJSON(); B.transferir(f.nome, f.blob); }
         const r = await B.importar(imp.dados, 'substituir');
         await B.marcarCopia({ contagens: { vendas: st.V.length } });
-        closeAll(); lines = []; newCur(); last = null; corr = null; depoisDeImportar(r);
+        closeAll(); last = null; depoisDeImportar(r);
       }); break;
       case 'upd': break;
     }
@@ -767,6 +905,7 @@ function bind() {
   });
   $('#app').addEventListener('input', ev => {
     const t = ev.target;
+    if (t.id === 'c-mot' && corr && stack[stack.length - 1] === corrSheet) { corr.motivo = t.value; saveDraft(); }
     if (t.id === 'h-q') { hi.q = t.value; histMax = 150; drawHistList(); }
     if (t.id === 'n-q') { t.value = t.value.replace(/\D/g, '').slice(0, 3); nu.q = t.value; drawNumBody(); }
   });
@@ -786,9 +925,10 @@ function bind() {
     else if (ev.key === 'Enter') { if (ev.target.tagName === 'BUTTON' && !ev.target.closest('#pad')) return; key('ok'); ev.preventDefault(); }
   });
   addEventListener('hashchange', () => go());
-  S.onExternalChange(() => { ctx = corr ? ctx : validCtx(ctx); render(); });
+  S.onExternalChange(() => { ajustarCtx(); render(); });
 }
-export function init() {
-  loadDraft(); bind(); go();
+export async function init() {
+  await loadDraft(); bind(); go();
+  if (porRecuperar.length && !temConteudo()) openSheet(rascSheet);
   if (st.V.length) pedirPersistencia();
 }

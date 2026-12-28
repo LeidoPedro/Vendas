@@ -16,6 +16,7 @@ js/store.js             regras e gravação das vendas e dos sorteios
 js/db.js                base de dados no telemóvel (IndexedDB)
 js/backup.js            cópias de segurança (JSON) e exportação CSV
 js/talao.js             talão de 58 mm e impressão pelo RawBT
+js/rascunho.js          rascunho da venda ou correção em curso, um por janela
 js/util.js              datas e validações
 icons/                  ícones da aplicação
 ```
@@ -119,6 +120,7 @@ Se `VERSAO` não for alterada, o telemóvel continua a usar a versão antiga gua
 - Não há palavra-passe na aplicação: a proteção de acesso é o bloqueio do telemóvel.
 - A partilha direta do ficheiro JSON depende do Android e do Chrome. Quando não está disponível, aparece só **Guardar ficheiro**.
 - O GitHub Pages é gratuito, mas é um serviço de terceiros. Se um dia deixar de estar disponível, a aplicação instalada continua a funcionar sem Internet. Para mudar de alojamento, publique os mesmos ficheiros noutro serviço estático gratuito e passe os dados com uma cópia de segurança.
+- Os rascunhos do Registar não entram nas cópias de segurança: guarde ou descarte a venda em curso antes de mudar de telemóvel.
 - Não use navegação anónima: os dados desaparecem ao fechar a janela.
 
 ## 9. Alterações
@@ -131,3 +133,9 @@ Se `VERSAO` não for alterada, o telemóvel continua a usar a versão antiga gua
 - «Desfazer» repõe a linha removida sem alterar outra.
 - Tocar numa linha da lista já não descarta o número que estava a ser escrito.
 - Enquanto houver unidades por confirmar numa linha em alteração, não é possível mudar de linha nem para o campo «Número». A aplicação pede para tocar em **Atualizar** ou em **Cancelar alteração** (botão novo).
+- A venda ou a correção em curso é guardada a cada toque, incluindo o número e as unidades por confirmar, e volta ao ecrã quando a aplicação reabre ou é atualizada. Aparece «Rascunho recuperado», com o botão **Descartar**. Um rascunho nunca é uma venda: o código e o número do talão só são atribuídos ao guardar.
+- Um rascunho de outro dia mantém a data da venda e o sorteio, que têm de ser confirmados antes de guardar.
+- Cada janela tem o seu rascunho. Se ficarem vários por recuperar, a aplicação mostra a lista.
+- Descartar uma venda em curso ou uma correção com alterações pede confirmação.
+- Se uma venda for alterada noutra janela durante uma correção, a aplicação mostra as diferenças e pergunta antes de gravar.
+- **Substituir todos os dados** fica impedido enquanto houver uma edição em curso, nesta ou noutra janela.

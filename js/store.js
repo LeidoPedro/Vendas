@@ -141,7 +141,10 @@ export async function normalizarTaloes(s) {
 }
 
 /* ---------- vendas ---------- */
-export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, chave }) {
+// O mesmo conteúdo: data, sorteio (registo e) e linhas, por qualquer ordem.
+export const mesmaVenda = (v, e, x) => v.dataVenda === x.dataVenda && kE(e) === x.sorteioId + '|' + x.dataSorteio && mesmasLinhas(v.linhas, x.linhas);
+// rascunho: chave do rascunho desta venda, removido na mesma transação (ou ficam gravadas as duas coisas, ou nenhuma).
+export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, chave, rascunho }) {
   checkVenda(dataVenda, sorteioId, dataSorteio);
   const L = cleanLinhas(linhas);
   const now = Date.now(), novos = [];
@@ -153,7 +156,10 @@ export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, ch
       if (ex) {
         // Outra janela com o mesmo rascunho já o guardou: só é a mesma venda se o conteúdo for igual.
         const e = await db.req(s.edicoes.get(ex.edicaoId));
-        if (ex.estado === 'ativa' && ex.dataVenda === dataVenda && kE(e) === sorteioId + '|' + dataSorteio && mesmasLinhas(ex.linhas, L)) return { venda: ex, repetida: true };
+        if (ex.estado === 'ativa' && mesmaVenda(ex, e, { dataVenda, sorteioId, dataSorteio, linhas: L })) {
+          if (rascunho) await db.req(s.meta.delete(rascunho));
+          return { venda: ex, repetida: true };
+        }
         throw Object.assign(new Error('Esta venda já foi guardada noutra janela, com outro conteúdo.'), { vendaExistente: ex });
       }
     }
@@ -168,6 +174,7 @@ export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, ch
     const alt = { id: uid(), vendaId: venda.id, tipo: 'criacao', em: now, motivo: '', antes: null, depois: snap(venda) };
     await db.req(s.alteracoes.add(alt));
     await db.req(s.meta.put({ chave: 'contador', valor: n }));
+    if (rascunho) await db.req(s.meta.delete(rascunho));
     return { venda, alt, n };
   });
   if (!res.repetida) {
@@ -178,9 +185,9 @@ export async function criarVenda({ dataVenda, sorteioId, dataSorteio, linhas, ch
   return res.venda;
 }
 
-async function mudarVenda(id, fn, tipo, motivo) {
+async function mudarVenda(id, fn, tipo, motivo, rascunho) {
   const now = Date.now(), novos = [];
-  const res = await db.run(['vendas', 'alteracoes', 'edicoes'], 'readwrite', async s => {
+  const res = await db.run(['vendas', 'alteracoes', 'edicoes', 'meta'], 'readwrite', async s => {
     const cur = await db.req(s.vendas.get(id));
     if (!cur) throw new Error('Venda não encontrada.');
     const nv = await fn(structuredClone(cur), s, now, novos);
@@ -188,6 +195,7 @@ async function mudarVenda(id, fn, tipo, motivo) {
     await db.req(s.vendas.put(nv));
     const alt = { id: uid(), vendaId: id, tipo, em: now, motivo: norm(motivo), antes: snap(cur), depois: snap(nv) };
     await db.req(s.alteracoes.add(alt));
+    if (rascunho) await db.req(s.meta.delete(rascunho));
     return { nv, alt };
   });
   const i = st.V.findIndex(v => v.id === id);
@@ -196,11 +204,13 @@ async function mudarVenda(id, fn, tipo, motivo) {
   return res.nv;
 }
 export const MSG_SORTEIO = 'Não é possível mudar o sorteio de uma venda registada. Anule esta venda e registe uma nova no sorteio correto.';
-export function corrigirVenda(id, { dataVenda, sorteioId, dataSorteio, linhas }, motivo) {
+// versaoBase: versão da venda que o utilizador viu. Se já não for a atual, nada é gravado.
+export function corrigirVenda(id, { dataVenda, sorteioId, dataSorteio, linhas }, motivo, { rascunho, versaoBase } = {}) {
   checkVenda(dataVenda, sorteioId, dataSorteio);
   const L = cleanLinhas(linhas);
   return mudarVenda(id, async (v, s, now, novos) => {
     if (v.estado !== 'ativa') throw new Error('Só é possível corrigir vendas ativas. Reative a venda primeiro.');
+    if (versaoBase && (v.versao || 1) !== versaoBase) throw Object.assign(new Error('Esta venda foi alterada entretanto. Reveja a correção antes de guardar.'), { vendaMudou: true });
     const antes = JSON.stringify([v.dataVenda, v.edicaoId, v.linhas]);
     // O sorteio (tipo + data) de uma venda registada não muda: o número do talão pertence a esse sorteio.
     const atual = await db.req(s.edicoes.get(v.edicaoId));
@@ -208,7 +218,7 @@ export function corrigirVenda(id, { dataVenda, sorteioId, dataSorteio, linhas },
     v.dataVenda = dataVenda; v.linhas = L;
     if (antes === JSON.stringify([v.dataVenda, v.edicaoId, v.linhas])) throw new Error('Não há alterações para guardar.');
     return v;
-  }, 'correcao', motivo);
+  }, 'correcao', motivo, rascunho);
 }
 export const anularVenda = (id, motivo) => mudarVenda(id, v => { if (v.estado === 'anulada') throw new Error('A venda já está anulada.'); v.estado = 'anulada'; return v; }, 'anulacao', motivo);
 export const reativarVenda = (id, motivo) => mudarVenda(id, v => { if (v.estado === 'ativa') throw new Error('A venda já está ativa.'); v.estado = 'ativa'; return v; }, 'reativacao', motivo);

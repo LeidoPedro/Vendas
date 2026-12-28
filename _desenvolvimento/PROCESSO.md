@@ -47,6 +47,7 @@ As versões das ferramentas estão fixadas em `package-lock.json`. A data, o fus
 | `2-taloes.spec.js` | Numeração, duas janelas, conteúdo do talão, ESC/POS, CP858 |
 | `3-copias.spec.js` | Guardar, substituir, juntar, ficheiros inválidos, CSV, defeitos 4, 5 e 8 |
 | `4-transicoes.spec.js` | Passagem real de cada versão publicada para a que está em desenvolvimento, cópias antigas, venda em curso ao atualizar, funcionamento offline |
+| `6-rascunho.spec.js` | Edição em curso (defeito 11, corrigido na 1.3.1): recuperar, confirmar noutro dia, descartar, duas janelas, falhas de escrita, navegador terminado à força, rascunhos da 1.3.0 |
 | `5-publicacao.spec.js` | Coerência entre ficheiros e número de versão |
 
 ### Defeitos conhecidos

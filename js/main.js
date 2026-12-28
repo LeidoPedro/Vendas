@@ -15,7 +15,7 @@ async function start() {
     boot.textContent = 'Não foi possível abrir os dados da aplicação: ' + (e && e.message ? e.message : e) + ' Se estiver em navegação anónima, abra a aplicação numa janela normal.';
     return;
   }
-  init();
+  await init();
   boot.hidden = true;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onVisible(); });
   registarSW();

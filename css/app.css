@@ -245,7 +245,7 @@ summary{min-height:46px;display:flex;align-items:center;font-weight:700;color:va
 .kv dt{color:var(--mute)}
 .kv dd{margin:0;font-weight:600}
 .errs{color:var(--acc);font-size:14px;padding-left:18px;margin:6px 0}
-.corr{flex:none;display:flex;align-items:center;gap:8px;background:var(--wrns);color:var(--wrn);border-radius:14px;padding:6px 4px 6px 12px;margin-top:8px;font-size:15px;font-weight:600}
+.corr{flex:none;display:flex;align-items:center;gap:8px;background:var(--wrns);color:var(--wrn);border-radius:14px;padding:0 4px 0 12px;margin-top:8px;font-size:15px;font-weight:600}
 .corr span{flex:1}
 .corr button{font-weight:700;color:inherit;text-decoration:underline;min-height:44px;padding:0 8px}
 .save.c{background:var(--wrn);color:var(--bg)}
