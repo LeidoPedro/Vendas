@@ -112,7 +112,7 @@ test.describe('Rascunho de outro dia', () => {
     await expect(app.locator('#ctx .warn')).toContainText('Rascunho de 23/12: confirme a data e o sorteio');
     await app.locator('#save').click();
     await expect(app.locator('#sheet')).toContainText('começada em 23/12/2026');
-    await app.locator('[data-act="close"]').first().click();
+    await app.locator('#sheet .sh-top [data-act="close"]').click();
     await app.locator('#save').click();                       // fechar a folha não conta como confirmação
     await expect(app.locator('#sheet h2')).toContainText('Confirme a data e o sorteio');
     expect(await vendas(app)).toEqual([]);
@@ -262,6 +262,8 @@ test.describe('Duas janelas', () => {
     expect([await tentar(b, 'assumir'), await tentar(b, 'apagarOutro')]).toEqual([false, false]);
     expect(await rascunhos(app)).toHaveLength(1);
     await app.close();
+    // O navegador liberta a reserva pouco depois de a janela fechar.
+    await expect.poll(() => b.evaluate(async id => (await navigator.locks.query()).held.some(l => l.name.endsWith(id)), id)).toBe(false);
     // Livre, mas pedido por duas janelas ao mesmo tempo: só uma o recebe.
     const r = await Promise.all([tentar(b, 'assumir'), tentar(c, 'assumir')]);
     expect(r.filter(Boolean)).toHaveLength(1);
@@ -349,7 +351,7 @@ test.describe('«Substituir todos os dados» com uma edição em curso', () => {
     await gravado(app, v => v.linhas.length === 1);
     expect(await app.evaluate(async () => (await (await (await import('/js/backup.js')).ficheiroJSON()).blob.text()).includes('rascunho'))).toBe(false);
     await pedir();
-    await app.locator('[data-act="close"]').first().click();
+    await app.locator('#sheet .sh-top [data-act="close"]').click();
     await app.locator('[data-act="imp-merge"]').click();
     await expect(app.locator('#toast')).toContainText('Cópia recuperada');
     expect(await rascunhos(app)).toHaveLength(1);
