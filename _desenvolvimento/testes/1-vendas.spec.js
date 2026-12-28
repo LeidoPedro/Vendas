@@ -208,21 +208,22 @@ test.describe('Data da venda ao reabrir (defeito 1)', () => {
     expect((await vendas(app))[0][2]).toBe('2026-12-01');
   });
 
-  test('num dia novo, a data escolhida mantém-se, com aviso, e o sorteio volta a ser pedido', async ({ app }) => {
+  test('num dia novo, com uma venda em curso, a data e o sorteio mantêm-se, com aviso, e têm de ser confirmados', async ({ app }) => {
     await escolherSorteio(app, { dataVenda: '2026-12-01', ...SORTEIO });
     await teclas(app, '1235>');
     await abrirNoDia(app, '2026-12-24T09:00:00Z');
     await expect(app.locator('#ctx .warn')).toContainText('Atenção: a data da venda (01/12) não é a de hoje (24/12)');
-    await expect(app.locator('#ctx')).toContainText('Sem data do sorteio');
-    await expect(app.locator('#msg')).toContainText('A data da venda continua a ser 01/12');
-    await escolherSorteio(app, SORTEIO);
+    await expect(app.locator('#ctx')).toContainText('Sorteio sex 25/12');
+    await app.locator('#save').click();
+    await expect(app.locator('#sheet h2')).toContainText('Confirme a data e o sorteio');
+    expect(await vendas(app)).toEqual([]);
+    await app.locator('[data-act="c-ok"]').click();
     await guardar(app);
     expect(await vendas(app)).toEqual([['000001', 1, '2026-12-01', '123×5', 'ativa']]);
   });
 
-  test('num dia novo, uma data que era a do próprio dia passa para a de hoje (*)', async ({ app }) => {
+  test('num dia novo, sem nada em curso, a data que era a do próprio dia passa para a de hoje (*)', async ({ app }) => {
     await escolherSorteio(app, SORTEIO);
-    await teclas(app, '1235>');
     await abrirNoDia(app, '2026-12-24T09:00:00Z');
     await expect(app.locator('#ctx')).toContainText('Hoje 24/12');
     await expect(app.locator('#ctx')).toContainText('Sem data do sorteio');
@@ -305,8 +306,12 @@ test.describe('Número e unidades em curso (defeitos 2 e 3)', () => {
 });
 
 test.describe('Duas janelas com o mesmo rascunho (defeito 6)', () => {
+  // Na 1.3.1 cada janela tem o seu rascunho. Isto só pode acontecer num navegador sem Web Locks, em que não se sabe
+  // que rascunhos estão abertos: a chave única da venda continua a impedir duplicados.
   // A primeira janela tem 111 × 1 em curso; a segunda abre com o mesmo rascunho e a primeira guarda-o.
   async function duasJanelas(app, servidor) {
+    await app.context().addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { value: undefined }));
+    await recarregar(app);
     await escolherSorteio(app, SORTEIO);
     await teclas(app, '1111>');
     const outra = await app.context().newPage();

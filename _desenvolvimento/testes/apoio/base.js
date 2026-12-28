@@ -19,7 +19,7 @@ const test = base.extend({
       const c = ler(s.versao, p);
       if (!c) { r.writeHead(404); return r.end(); }
       r.writeHead(200, { 'content-type': TIPOS[path.extname(p)] || 'text/plain', 'cache-control': 'no-store' });
-      r.end(c);
+      r.end(p === 'sw.js' && s.sw ? c + s.sw : c); // s.sw: simula a publicação de uma versão seguinte
     });
     await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
     s.url = `http://localhost:${srv.address().port}/`;
